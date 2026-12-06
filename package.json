@@ -6,5 +6,8 @@
   "main": "server.mjs",
   "scripts": {
     "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }

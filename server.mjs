@@ -9,8 +9,9 @@ import { generateStaceyChatReply } from "./aiEngine.mjs";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, "public");
-const UPLOADS_DIR = path.join(__dirname, "data", "uploads");
-const DB_PATH = path.join(__dirname, "data", "db.json");
+const DATA_DIR = process.env.XY_DATA_DIR ? path.resolve(process.env.XY_DATA_DIR) : path.join(__dirname, "data");
+const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
+const DB_PATH = path.join(DATA_DIR, "db.json");
 const XYTROX_LEARN_DB_PATH = path.resolve(__dirname, "..", "xytrox-learn", "data", "db.json");
 const PORT = Number(process.env.PORT || 4174);
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
@@ -382,7 +383,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
   const pathname = url.pathname;
 
-  if (req.method === "GET" && pathname === "/api/ping") {
+  if (req.method === "GET" && (pathname === "/api/ping" || pathname === "/healthz")) {
     return sendJson(res, 200, { ok: true, ts: Date.now() });
   }
 
@@ -1269,6 +1270,6 @@ const server = http.createServer(async (req, res) => {
   return serveFileFromDir(PUBLIC_DIR, cleanPath, res, cacheHdr);
 });
 
-server.listen(PORT, () => {
-  console.log(`XY Chat (Zie Chat) running at http://localhost:${PORT}`);
+server.listen(PORT, "0.0.0.0", () => {
+  console.log(`XY Chat (Zie Chat) running at http://0.0.0.0:${PORT}`);
 });

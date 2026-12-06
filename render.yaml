@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: xy-chat
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
