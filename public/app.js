@@ -72,6 +72,14 @@ let mediaRecorder = null;
 let voiceChunks = [];
 let voiceInterval = null;
 let voiceSeconds = 0;
+let deferredInstallPrompt = null;
+
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  const btn = document.getElementById("installAppBtn");
+  if (btn) btn.classList.remove("hidden");
+});
 
 function escapeHtml(str) {
   return String(str || "")
@@ -156,11 +164,22 @@ function renderLanding() {
       <div class="landing-actions">
         <button class="btn-primary" id="goSignupBtn">Create Account →</button>
         <button class="btn-ghost" id="goLoginBtn">Log In</button>
+        <button class="btn-ghost ${deferredInstallPrompt ? "" : "hidden"}" id="installAppBtn">⬇ Install App</button>
       </div>
     </div>
   `;
   $("#goSignupBtn", experienceOverlay).onclick = () => { screenMode = "signup"; renderExperience(); };
   $("#goLoginBtn", experienceOverlay).onclick = () => { screenMode = "login"; renderExperience(); };
+  const instBtn = $("#installAppBtn", experienceOverlay);
+  if (instBtn) {
+    instBtn.onclick = async () => {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      instBtn.classList.add("hidden");
+    };
+  }
 }
 
 function renderSignUp() {

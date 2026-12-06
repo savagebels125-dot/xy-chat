@@ -1,11 +1,13 @@
-const CACHE_NAME = "xy-chat-shell-v10";
+const CACHE_NAME = "xy-chat-shell-v11";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
   "/offlineEngine.js",
-  "/manifest.webmanifest"
+  "/manifest.webmanifest",
+  "/icon-192.png",
+  "/icon-512.png"
 ];
 
 self.addEventListener("install", (event) => {
