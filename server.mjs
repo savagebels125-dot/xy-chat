@@ -798,6 +798,41 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // List Group Members (respects group aliases & Xytrox Learn Pro username reveal)
+  if (req.method === "GET" && pathname.startsWith("/api/groups/") && pathname.endsWith("/members")) {
+    const groupId = pathname.split("/")[3];
+    const viewerUsername = normalizeUsername(url.searchParams.get("viewer") || "");
+    const db = loadDb();
+    const viewer = requireRegisteredUser(db, viewerUsername);
+    if (!viewer) return sendJson(res, 401, { error: "Registered account required." });
+
+    const group = db.conversations.find((c) => c.id === groupId && c.type === "group");
+    if (!group) return sendJson(res, 404, { error: "Group not found." });
+    if (!group.members.includes(viewer.username)) return sendJson(res, 403, { error: "Not a member." });
+
+    const isPro = Boolean(viewer.hasXytroxLearn && viewer.xytroxLearnTier === "pro");
+    const members = group.members.map((mUsername) => {
+      const usr = db.users.find((u) => u.username === mUsername);
+      const groupAlias = group.memberAliases?.[mUsername] || "";
+      const contactAlias = viewer.contactAliases?.[mUsername] || "";
+      const isSelf = mUsername === viewer.username;
+      const showActualUsername = isSelf || isPro || !groupAlias;
+      const isPrivate = usr?.profileVisibility === "private";
+
+      return {
+        displayName: contactAlias || groupAlias || (isPrivate ? `@${mUsername}` : (usr?.name || `@${mUsername}`)),
+        username: showActualUsername ? mUsername : "",
+        avatar: usr?.avatar || makeAvatar(groupAlias || mUsername),
+        photoUrl: !groupAlias && !isPrivate ? (usr?.photoUrl || "") : "",
+        isAdmin: (group.admins || []).includes(mUsername),
+        isSelf,
+        hasGroupAlias: Boolean(groupAlias)
+      };
+    });
+
+    return sendJson(res, 200, { members });
+  }
+
   // Unique Per-Group Name / Alias (only Xytrox Learn Pro users can see actual username)
   if (req.method === "POST" && pathname.startsWith("/api/groups/") && pathname.endsWith("/alias")) {
     try {
@@ -836,6 +871,41 @@ const server = http.createServer(async (req, res) => {
     } catch (err) {
       return sendJson(res, 400, { error: err.message });
     }
+  }
+
+  // List Group Members (respects group aliases & Xytrox Learn Pro username reveal)
+  if (req.method === "GET" && pathname.startsWith("/api/groups/") && pathname.endsWith("/members")) {
+    const groupId = pathname.split("/")[3];
+    const viewerUsername = normalizeUsername(url.searchParams.get("viewer") || "");
+    const db = loadDb();
+    const viewer = requireRegisteredUser(db, viewerUsername);
+    if (!viewer) return sendJson(res, 401, { error: "Registered account required." });
+
+    const group = db.conversations.find((c) => c.id === groupId && c.type === "group");
+    if (!group) return sendJson(res, 404, { error: "Group not found." });
+    if (!group.members.includes(viewer.username)) return sendJson(res, 403, { error: "Not a member." });
+
+    const isPro = Boolean(viewer.hasXytroxLearn && viewer.xytroxLearnTier === "pro");
+    const members = group.members.map((mUsername) => {
+      const usr = db.users.find((u) => u.username === mUsername);
+      const groupAlias = group.memberAliases?.[mUsername] || "";
+      const contactAlias = viewer.contactAliases?.[mUsername] || "";
+      const isSelf = mUsername === viewer.username;
+      const showActualUsername = isSelf || isPro || !groupAlias;
+      const isPrivate = usr?.profileVisibility === "private";
+
+      return {
+        displayName: contactAlias || groupAlias || (isPrivate ? `@${mUsername}` : (usr?.name || `@${mUsername}`)),
+        username: showActualUsername ? mUsername : "",
+        avatar: usr?.avatar || makeAvatar(groupAlias || mUsername),
+        photoUrl: !groupAlias && !isPrivate ? (usr?.photoUrl || "") : "",
+        isAdmin: (group.admins || []).includes(mUsername),
+        isSelf,
+        hasGroupAlias: Boolean(groupAlias)
+      };
+    });
+
+    return sendJson(res, 200, { members });
   }
 
   // Group Permission Invite

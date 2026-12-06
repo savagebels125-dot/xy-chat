@@ -935,10 +935,49 @@ groupInfoBtn.onclick = () => {
         <button type="button" class="mini-btn" id="saveGrpAliasBtn">Save</button>
       </div>
     </div>
+    <div class="perk-list">
+      <strong>Group Members (${(grp.members || []).length}):</strong>
+      <div id="grpMembersList" class="search-results" style="max-height:170px;">
+        <span class="muted-small">Loading members…</span>
+      </div>
+    </div>
     <div class="auth-error" id="modalErr"></div>
     <div class="modal-actions"><button class="btn-ghost" id="mClose">Close</button></div>
   `);
   $("#mClose", appModalCard).onclick = closeModal;
+  (async () => {
+    const listEl = $("#grpMembersList", appModalCard);
+    try {
+      const res = await fetch(`/api/groups/${encodeURIComponent(grp.id)}/members?viewer=${encodeURIComponent(engine.user.username)}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not load members");
+      listEl.innerHTML = "";
+      for (const m of data.members || []) {
+        const row = document.createElement("div");
+        row.className = "search-user-row";
+        const avHtml = m.photoUrl ? `<img src="${escapeHtml(m.photoUrl)}" alt="" />` : escapeHtml(m.avatar);
+        const handleText = m.username ? ` (@${escapeHtml(m.username)})` : "";
+        const roleTag = m.isAdmin ? ' <span class="scholar-tag">Admin</span>' : "";
+        const selfTag = m.isSelf ? ' <span class="muted-small">(You)</span>' : "";
+        row.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <div class="conv-avatar" style="width:26px;height:26px;font-size:10.5px;">${avHtml}</div>
+            <span style="truncate;"><strong>${escapeHtml(m.displayName)}</strong>${handleText}${roleTag}${selfTag}</span>
+          </div>
+        `;
+        if (m.username && !m.isSelf) {
+          const viewBtn = document.createElement("button");
+          viewBtn.className = "mini-btn";
+          viewBtn.textContent = "Profile";
+          viewBtn.onclick = () => openPublicProfileViewer(m.username);
+          row.appendChild(viewBtn);
+        }
+        listEl.appendChild(row);
+      }
+    } catch {
+      listEl.innerHTML = (grp.members || []).map((u) => `<div class="search-user-row"><span>@${escapeHtml(u)}</span></div>`).join("");
+    }
+  })();
   $("#saveGrpAliasBtn", appModalCard).onclick = async () => {
     try {
       await engine.setGroupAlias(grp.id, $("#grpAliasInput", appModalCard).value);
