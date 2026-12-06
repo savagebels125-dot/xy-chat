@@ -1,0 +1,10 @@
+{
+  "name": "xy-chat",
+  "version": "1.0.0",
+  "description": "XY Chat (Zie Chat) - Offline-first, low-signal-efficient social chat app in the Xytrox ecosystem",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}
