@@ -1486,11 +1486,25 @@ async function handleLogout() {
 
 logoutBtn.onclick = handleLogout;
 
+function autoResizeComposer() {
+  messageInput.style.height = "auto";
+  messageInput.style.height = `${Math.min(messageInput.scrollHeight, 120)}px`;
+}
+
+messageInput.addEventListener("input", autoResizeComposer);
+messageInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    composerForm.requestSubmit();
+  }
+});
+
 composerForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const text = messageInput.value.trim();
   if (!text) return;
   messageInput.value = "";
+  autoResizeComposer();
   await engine.sendMessage({ conversationId: activeConvId, text });
 });
 
