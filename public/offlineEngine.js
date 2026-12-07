@@ -1,9 +1,10 @@
-// XY Chat (Zie Chat) — Per-User Isolated Offline Storage, Direct Offline Send / Queue Option, Feeds & Local Mesh
+// XY Chat — Offline-First Sync, Outbox Management, Local Mesh, Sessions & Storage Metrics
 
-const DB_VERSION = 1;
-const MESH_CHANNEL = "xy-chat-mesh-v4";
+const DB_VERSION = 2;
+const MESH_CHANNEL = "xy-chat-mesh-v5";
 const SESSION_KEY = "xy_chat_active_user";
-export const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
+const TOKEN_KEY = "xy_chat_session_token";
+export const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 
 function openUserDb(username) {
   const dbName = `xyChatDB_user_${username}`;
@@ -56,8 +57,9 @@ export class XyOfflineEngine {
     this.onUpdate = onUpdate;
     this.db = null;
     this.user = null;
+    this.sessionToken = "";
     this.mesh = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(MESH_CHANNEL) : null;
-    this.mode = navigator.onLine ? "online" : "offline";
+    this.mode = navigator.onLine ? "online" : "offline"; // "online" | "low-signal" | "reconnecting" | "synchronising" | "offline"
     this.manualMode = null;
     this.offlineBehavior = "send";
     this.lastSyncAt = 0;
@@ -69,10 +71,39 @@ export class XyOfflineEngine {
     this.flushTimer = null;
     this.retryDelay = 1500;
     this.tabId = `tab-${Math.random().toString(36).slice(2, 8)}`;
+    this.notifications = [];
+    this.typingUsers = {}; // { [convId]: { [username]: timeout } }
+    this.unreadMap = {}; // { [convId]: number }
   }
 
   staceyDmId() {
     return this.user ? `dm-stacey--${this.user.username}` : "dm-stacey";
+  }
+
+  apiFetch(url, opts = {}) {
+    const headers = { ...(opts.headers || {}) };
+    if (this.sessionToken) headers["X-Session-Token"] = this.sessionToken;
+    return fetch(url, { ...opts, headers });
+  }
+
+  addNotification({ title, body, type = "info", convId = null }) {
+    if (this.user?.settings?.notificationsEnabled === false) return;
+    this.notifications.unshift({
+      id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      title,
+      body,
+      type,
+      convId,
+      createdAt: Date.now(),
+      read: false
+    });
+    this.notifications = this.notifications.slice(0, 40);
+    this.emit("notifications", this.notifications);
+  }
+
+  markNotificationsRead() {
+    for (const n of this.notifications) n.read = true;
+    this.emit("notifications", this.notifications);
   }
 
   async init() {
@@ -84,8 +115,7 @@ export class XyOfflineEngine {
           const msg = { ...data.message, viaMesh: true };
           const convId = msg.conversationId || "";
           const u = this.user.username;
-          const isStaceyForOther = convId.startsWith("dm-stacey--") && convId !== this.staceyDmId();
-          if (isStaceyForOther) return;
+          if (convId.startsWith("dm-stacey--") && convId !== this.staceyDmId()) return;
           const convs = await this.getConversations();
           if (!convs.some((c) => c.id === convId)) {
             if (convId.startsWith("dm-") && convId.includes(u)) {
@@ -103,6 +133,8 @@ export class XyOfflineEngine {
             }
           }
           await this.putOne("messages", msg);
+          this.unreadMap[convId] = (this.unreadMap[convId] || 0) + 1;
+          this.addNotification({ title: msg.senderName, body: msg.text || "Sent media", type: "message", convId });
           this.emit("message", msg);
         } else if (data.type === "mesh-delete" && data.messageId) {
           await this.removeMessageLocally(data.messageId);
@@ -110,6 +142,8 @@ export class XyOfflineEngine {
         } else if (data.type === "mesh-reaction" && data.payload) {
           await this.applyReactionLocally(data.payload.messageId, data.payload.emoji, data.payload.userId);
           this.emit("refresh");
+        } else if (data.type === "mesh-typing" && data.payload) {
+          this.handleTypingEvent(data.payload);
         } else if (data.type === "mesh-feed" && data.post) {
           await this.putOne("feeds", data.post);
           this.emit("feeds");
@@ -125,39 +159,44 @@ export class XyOfflineEngine {
 
     try {
       const saved = localStorage.getItem(SESSION_KEY);
+      this.sessionToken = localStorage.getItem(TOKEN_KEY) || "";
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed?.username) {
-          await this.openForUser(parsed);
-        }
+        if (parsed?.username) await this.openForUser(parsed, this.sessionToken);
       }
     } catch {
       localStorage.removeItem(SESSION_KEY);
+      localStorage.removeItem(TOKEN_KEY);
     }
   }
 
-  async openForUser(user) {
+  async openForUser(user, sessionToken = "") {
     if (this.db) {
       this.db.close();
       this.db = null;
     }
     this.user = user;
+    if (sessionToken) {
+      this.sessionToken = sessionToken;
+      localStorage.setItem(TOKEN_KEY, sessionToken);
+    }
     localStorage.setItem(SESSION_KEY, JSON.stringify(user));
     this.db = await openUserDb(user.username);
     this.lastSyncAt = (await this.getMeta("lastSyncAt")) || 0;
     this.bytesUsed = (await this.getMeta("bytesUsed")) || 0;
     this.bytesSaved = (await this.getMeta("bytesSaved")) || 0;
     this.offlineBehavior = (await this.getMeta("offlineBehavior")) || "send";
+    this.unreadMap = (await this.getMeta("unreadMap")) || {};
     this.etag = null;
 
     const existingConvs = await this.getConversations();
-    if (existingConvs.length === 0) {
+    if (existingConvs.length === 0 && user.settings?.enableStacey !== false) {
       await this.putOne("conversations", {
         id: this.staceyDmId(),
         type: "dm",
         participants: [user.username, "stacey"],
-        title: "Stacey (Xytrox)",
-        subtitle: "@stacey · AI Chatbot",
+        title: "Stacey (Xytrox AI)",
+        subtitle: "@stacey · Optional AI Assistant",
         avatar: "ST",
         photoUrl: ""
       });
@@ -166,8 +205,8 @@ export class XyOfflineEngine {
     await this.evaluateConnection();
   }
 
-  async setUser(user) {
-    await this.openForUser(user);
+  async setUser(user, sessionToken = "") {
+    await this.openForUser(user, sessionToken);
   }
 
   async updateUser(user) {
@@ -180,15 +219,18 @@ export class XyOfflineEngine {
     this.stopTransport();
     if (this.flushTimer) clearTimeout(this.flushTimer);
     localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(TOKEN_KEY);
     if (this.db) {
       this.db.close();
       this.db = null;
     }
     this.user = null;
+    this.sessionToken = "";
     this.lastSyncAt = 0;
     this.etag = null;
     this.bytesUsed = 0;
     this.bytesSaved = 0;
+    this.notifications = [];
   }
 
   async setOfflineBehavior(behavior) {
@@ -212,6 +254,75 @@ export class XyOfflineEngine {
     const tx = this.db.transaction("meta", "readwrite");
     tx.objectStore("meta").put({ key, value });
     await txDone(tx);
+  }
+
+  getDraft(convId) {
+    if (!this.user || !convId) return "";
+    return localStorage.getItem(`xy_draft_${this.user.username}_${convId}`) || "";
+  }
+
+  setDraft(convId, text) {
+    if (!this.user || !convId) return;
+    const k = `xy_draft_${this.user.username}_${convId}`;
+    if (text) localStorage.setItem(k, text);
+    else localStorage.removeItem(k);
+  }
+
+  async markConvRead(convId) {
+    if (this.unreadMap[convId]) {
+      delete this.unreadMap[convId];
+      await this.setMeta("unreadMap", this.unreadMap);
+      this.emit("refresh");
+    }
+    if (this.mode !== "offline" && this.user && convId) {
+      this.apiFetch(`/api/conversations/${encodeURIComponent(convId)}/read`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: this.user.username })
+      }).catch(() => {});
+    }
+  }
+
+  async markConvUnread(convId) {
+    this.unreadMap[convId] = Math.max(1, this.unreadMap[convId] || 1);
+    await this.setMeta("unreadMap", this.unreadMap);
+    this.emit("refresh");
+  }
+
+  async toggleMuteConv(convId) {
+    const convs = await this.getConversations();
+    const conv = convs.find((c) => c.id === convId);
+    if (conv) {
+      conv.muted = !conv.muted;
+      await this.putOne("conversations", conv);
+      this.emit("refresh");
+    }
+  }
+
+  async toggleArchiveConv(convId) {
+    const convs = await this.getConversations();
+    const conv = convs.find((c) => c.id === convId);
+    if (conv) {
+      conv.archived = !conv.archived;
+      await this.putOne("conversations", conv);
+      this.emit("refresh");
+    }
+  }
+
+  async clearConversationHistory(convId) {
+    const msgs = await this.getMessages(convId);
+    const tx = this.db.transaction("messages", "readwrite");
+    const store = tx.objectStore("messages");
+    for (const m of msgs) store.delete(m.id);
+    await txDone(tx);
+    if (this.mode !== "offline" && this.user) {
+      await this.apiFetch(`/api/conversations/${encodeURIComponent(convId)}/clear`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: this.user.username })
+      }).catch(() => {});
+    }
+    this.emit("refresh");
   }
 
   async clearStore(storeName) {
@@ -259,6 +370,11 @@ export class XyOfflineEngine {
     return list.sort((a, b) => a.createdAt - b.createdAt);
   }
 
+  async getAllMessages() {
+    if (!this.db) return [];
+    return reqPromise(this.db.transaction("messages", "readonly").objectStore("messages").getAll());
+  }
+
   async getOutbox() {
     if (!this.db) return [];
     return reqPromise(this.db.transaction("outbox", "readonly").objectStore("outbox").getAll());
@@ -270,6 +386,23 @@ export class XyOfflineEngine {
     const store = tx.objectStore("outbox");
     for (const id of outboxIds) store.delete(id);
     await txDone(tx);
+  }
+
+  async cancelOutboxItem(outboxId) {
+    await this.removeOutbox([outboxId]);
+    this.emit("outbox");
+  }
+
+  async retryOutboxItem(outboxId) {
+    const items = await this.getOutbox();
+    const item = items.find((i) => i.outboxId === outboxId);
+    if (item) {
+      item.status = "pending";
+      delete item.error;
+      await this.putOne("outbox", item);
+      this.emit("outbox");
+      await this.flushOutbox();
+    }
   }
 
   setManualMode(mode) {
@@ -295,10 +428,12 @@ export class XyOfflineEngine {
     this.stopTransport();
 
     if (this.mode === "online") {
+      this.emit("mode", { mode: "synchronising" });
       await this.syncFromServer(false);
       await this.flushOutbox();
       this.startSse();
     } else if (this.mode === "low-signal") {
+      this.emit("mode", { mode: "synchronising" });
       await this.syncFromServer(true);
       await this.flushOutbox();
       this.startLowSignalPoll();
@@ -318,6 +453,41 @@ export class XyOfflineEngine {
     }
   }
 
+  handleTypingEvent({ conversationId, username, isTyping }) {
+    if (!conversationId || username === this.user?.username) return;
+    this.typingUsers[conversationId] = this.typingUsers[conversationId] || {};
+    if (this.typingUsers[conversationId][username]) {
+      clearTimeout(this.typingUsers[conversationId][username]);
+    }
+    if (isTyping) {
+      this.typingUsers[conversationId][username] = setTimeout(() => {
+        delete this.typingUsers[conversationId][username];
+        this.emit("typing", { conversationId });
+      }, 3500);
+    } else {
+      delete this.typingUsers[conversationId][username];
+    }
+    this.emit("typing", { conversationId });
+  }
+
+  sendTyping(conversationId, isTyping) {
+    if (!this.user || !conversationId) return;
+    if (this.mesh) {
+      this.mesh.postMessage({
+        type: "mesh-typing",
+        originTab: this.tabId,
+        payload: { conversationId, username: this.user.username, isTyping }
+      });
+    }
+    if (this.mode === "online") {
+      this.apiFetch("/api/typing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversationId, username: this.user.username, isTyping })
+      }).catch(() => {});
+    }
+  }
+
   startSse() {
     if (typeof EventSource === "undefined" || !this.user) return;
     this.eventSource = new EventSource("/api/events");
@@ -331,8 +501,25 @@ export class XyOfflineEngine {
         const updatedConvs = await this.getConversations();
         if (updatedConvs.some((c) => c.id === msg.conversationId)) {
           await this.mergeServerMessage(msg);
+          if (msg.senderUsername !== this.user.username) {
+            this.unreadMap[msg.conversationId] = (this.unreadMap[msg.conversationId] || 0) + 1;
+            await this.setMeta("unreadMap", this.unreadMap);
+            this.addNotification({
+              title: msg.senderName,
+              body: msg.text || "Sent an attachment",
+              type: msg.replyTo ? "reply" : "message",
+              convId: msg.conversationId
+            });
+          }
           this.emit("message", msg);
         }
+      } catch {}
+    });
+    this.eventSource.addEventListener("message-updated", async (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        await this.mergeServerMessage(msg);
+        this.emit("refresh");
       } catch {}
     });
     this.eventSource.addEventListener("message-deleted", async (ev) => {
@@ -342,6 +529,12 @@ export class XyOfflineEngine {
         if (d.clientId) await this.removeMessageLocally(d.clientId);
         this.emit("refresh");
       } catch {}
+    });
+    this.eventSource.addEventListener("typing", (ev) => {
+      try { this.handleTypingEvent(JSON.parse(ev.data)); } catch {}
+    });
+    this.eventSource.addEventListener("read-receipt", async () => {
+      await this.syncFromServer(this.mode === "low-signal");
     });
     this.eventSource.addEventListener("conversation", async (ev) => {
       try {
@@ -354,12 +547,7 @@ export class XyOfflineEngine {
           let conv = rawConv;
           if (conv.type === "dm" && !conv.id.startsWith("dm-stacey")) {
             const peer = (conv.participants || []).find((p) => p !== u) || u;
-            conv = {
-              ...conv,
-              title: `@${peer}`,
-              subtitle: `Direct message · @${peer}`,
-              avatar: peer.slice(0, 2).toUpperCase()
-            };
+            conv = { ...conv, peerUsername: peer, title: `@${peer}`, subtitle: `Direct message · @${peer}`, avatar: peer.slice(0, 2).toUpperCase() };
           }
           await this.putOne("conversations", conv);
           this.emit("refresh");
@@ -371,6 +559,7 @@ export class XyOfflineEngine {
         const inv = JSON.parse(ev.data);
         if (inv.toUsername === this.user?.username) {
           await this.putOne("invites", inv);
+          this.addNotification({ title: "Group Invite", body: `@${inv.fromUsername} invited you to ${inv.groupTitle}`, type: "invite" });
           this.emit("refresh");
         }
       } catch {}
@@ -379,6 +568,15 @@ export class XyOfflineEngine {
       try {
         const post = JSON.parse(ev.data);
         await this.putOne("feeds", post);
+        this.emit("feeds");
+      } catch {}
+    });
+    this.eventSource.addEventListener("feed-deleted", async (ev) => {
+      try {
+        const { id } = JSON.parse(ev.data);
+        const tx = this.db.transaction("feeds", "readwrite");
+        tx.objectStore("feeds").delete(id);
+        await txDone(tx);
         this.emit("feeds");
       } catch {}
     });
@@ -404,7 +602,7 @@ export class XyOfflineEngine {
       const headers = {};
       if (this.etag) headers["If-None-Match"] = this.etag;
       const url = `/api/sync?since=${this.lastSyncAt}&username=${encodeURIComponent(this.user.username)}${compact ? "&compact=1" : ""}`;
-      const res = await fetch(url, { headers });
+      const res = await this.apiFetch(url, { headers });
 
       if (res.status === 401) {
         this.emit("session-expired");
@@ -424,16 +622,9 @@ export class XyOfflineEngine {
 
       if (compact && data.m) {
         const expanded = data.m.map((m) => ({
-          id: m.i,
-          conversationId: m.c,
-          senderId: m.s,
-          senderUsername: m.u,
-          senderName: m.n,
-          text: m.x,
-          attachment: m.a || null,
-          createdAt: m.at,
-          status: m.st || "delivered",
-          reactions: m.r || {}
+          id: m.i, conversationId: m.c, senderId: m.s, senderUsername: m.u, senderName: m.n,
+          text: m.x, attachment: m.a || null, replyTo: m.r2 || null, forwarded: m.fwd || false,
+          pinned: m.pin || false, editedAt: m.ed || null, createdAt: m.at, status: m.st || "delivered", reactions: m.r || {}
         }));
         for (const msg of expanded) await this.mergeServerMessage(msg);
         if (Array.isArray(data.inv)) {
@@ -463,8 +654,8 @@ export class XyOfflineEngine {
       this.emit("feeds");
     } catch {
       if (!this.manualMode) {
-        this.mode = "offline";
-        this.emit("mode", { mode: "offline" });
+        this.mode = navigator.onLine ? "reconnecting" : "offline";
+        this.emit("mode", { mode: this.mode });
       }
     }
   }
@@ -482,12 +673,10 @@ export class XyOfflineEngine {
   }
 
   async uploadMedia(fileOrBlob, filename = "media") {
-    if (fileOrBlob.size > MAX_MEDIA_BYTES) {
-      throw new Error("File exceeds the 25 MB maximum limit.");
-    }
+    if (fileOrBlob.size > MAX_MEDIA_BYTES) throw new Error("File exceeds the 25 MB maximum limit.");
     if (this.mode !== "offline") {
       try {
-        const res = await fetch("/api/upload", {
+        const res = await this.apiFetch("/api/upload", {
           method: "POST",
           headers: {
             "Content-Type": fileOrBlob.type || "application/octet-stream",
@@ -501,20 +690,15 @@ export class XyOfflineEngine {
       } catch {}
     }
     const dataUrl = await readBlobAsDataUrl(fileOrBlob);
-    return {
-      url: dataUrl,
-      name: filename,
-      mimeType: fileOrBlob.type || "application/octet-stream",
-      sizeBytes: fileOrBlob.size
-    };
+    return { url: dataUrl, name: filename, mimeType: fileOrBlob.type || "application/octet-stream", sizeBytes: fileOrBlob.size };
   }
 
-  async sendMessage({ conversationId, text, attachment = null }) {
+  async sendMessage({ conversationId, text, attachment = null, replyTo = null, forwarded = false }) {
     if (!this.user) return null;
     const clientId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const isOffline = this.mode === "offline";
     const initialStatus = isOffline
-      ? (this.offlineBehavior === "queue" ? "queued" : "sent-offline")
+      ? (this.offlineBehavior === "queue" ? "pending" : "sent-offline")
       : "sending";
 
     const msg = {
@@ -527,12 +711,15 @@ export class XyOfflineEngine {
       senderHasXytroxLearn: Boolean(this.user.hasXytroxLearn),
       text: String(text || "").trim(),
       attachment,
+      replyTo,
+      forwarded,
       createdAt: Date.now(),
       status: initialStatus,
       reactions: {}
     };
 
     await this.putOne("messages", msg);
+    this.setDraft(conversationId, "");
 
     if (!isOffline || this.offlineBehavior === "send") {
       if (this.mesh) {
@@ -550,32 +737,75 @@ export class XyOfflineEngine {
     await this.putOne("outbox", {
       outboxId: `ob-${clientId}`,
       kind: "message",
+      status: isOffline ? "pending" : "sending",
       createdAt: msg.createdAt,
       payload: msg
     });
     this.emit("message", msg);
     this.emit("outbox");
 
-    if (isOffline && conversationId === this.staceyDmId() && this.offlineBehavior === "send") {
+    if (isOffline && conversationId === this.staceyDmId() && this.offlineBehavior === "send" && this.user.settings?.enableStacey !== false) {
       setTimeout(async () => {
         const reply = {
           id: `stacey-local-${Date.now()}`,
           conversationId: this.staceyDmId(),
           senderId: "stacey",
           senderUsername: "stacey",
-          senderName: "Stacey (Xytrox)",
-          text: `Stacey (Offline): You're offline right now, so I can't reach my cloud AI brain, but your message "${String(text).slice(0, 60)}" was sent locally! Switch back to Online for full AI replies.`,
+          senderName: "Stacey (Xytrox AI)",
+          isAi: true,
+          text: `Stacey (Offline Fallback): I can't reach my cloud AI while offline, but your message "${String(text).slice(0, 60)}" was sent locally.`,
           createdAt: Date.now(),
           status: "sent-offline",
           reactions: {}
         };
         await this.putOne("messages", reply);
         this.emit("message", reply);
-      }, 240);
+      }, 220);
     }
 
     if (!isOffline) this.scheduleFlush();
     return msg;
+  }
+
+  async editMessage(msgId, newText) {
+    const clean = String(newText || "").trim();
+    if (!clean) return;
+    const tx = this.db.transaction("messages", "readwrite");
+    const store = tx.objectStore("messages");
+    const msg = await reqPromise(store.get(msgId));
+    if (msg) {
+      msg.text = clean;
+      msg.editedAt = Date.now();
+      store.put(msg);
+    }
+    await txDone(tx);
+    if (this.mode !== "offline" && this.user) {
+      await this.apiFetch(`/api/messages/${encodeURIComponent(msgId)}/edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: this.user.username, text: clean })
+      }).catch(() => {});
+    }
+    this.emit("refresh");
+  }
+
+  async pinMessage(msgId) {
+    const tx = this.db.transaction("messages", "readwrite");
+    const store = tx.objectStore("messages");
+    const msg = await reqPromise(store.get(msgId));
+    if (msg) {
+      msg.pinned = !msg.pinned;
+      store.put(msg);
+    }
+    await txDone(tx);
+    if (this.mode !== "offline" && this.user) {
+      await this.apiFetch(`/api/messages/${encodeURIComponent(msgId)}/pin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: this.user.username })
+      }).catch(() => {});
+    }
+    this.emit("refresh");
   }
 
   async removeMessageLocally(msgId) {
@@ -592,7 +822,7 @@ export class XyOfflineEngine {
     }
     if (this.mode !== "offline" && this.user) {
       try {
-        await fetch(`/api/messages/${encodeURIComponent(msgId)}/delete`, {
+        await this.apiFetch(`/api/messages/${encodeURIComponent(msgId)}/delete`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ username: this.user.username })
@@ -606,15 +836,12 @@ export class XyOfflineEngine {
     const userId = this.user?.username || "you";
     await this.applyReactionLocally(messageId, emoji, userId);
     if (this.mesh) {
-      this.mesh.postMessage({
-        type: "mesh-reaction",
-        originTab: this.tabId,
-        payload: { messageId, emoji, userId }
-      });
+      this.mesh.postMessage({ type: "mesh-reaction", originTab: this.tabId, payload: { messageId, emoji, userId } });
     }
     await this.putOne("outbox", {
       outboxId: `ob-react-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       kind: "reaction",
+      status: this.mode === "offline" ? "pending" : "sending",
       createdAt: Date.now(),
       payload: { messageId, emoji, userId }
     });
@@ -655,7 +882,7 @@ export class XyOfflineEngine {
 
     try {
       const bodyStr = JSON.stringify({ items });
-      const res = await fetch("/api/outbox/flush", {
+      const res = await this.apiFetch("/api/outbox/flush", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: bodyStr
@@ -674,7 +901,14 @@ export class XyOfflineEngine {
       this.retryDelay = 1500;
       this.emit("refresh");
       this.emit("outbox");
-    } catch {
+    } catch (err) {
+      for (const item of items) {
+        item.status = "failed";
+        item.error = err.message || "Sync failed";
+        await this.putOne("outbox", item);
+      }
+      this.addNotification({ title: "Sync Failed", body: "Some queued messages couldn't sync yet. Retry when signal stabilizes.", type: "error" });
+      this.emit("outbox");
       const jitter = Math.floor(Math.random() * 400);
       setTimeout(() => {
         if (this.mode !== "offline") this.flushOutbox();
@@ -683,8 +917,52 @@ export class XyOfflineEngine {
     }
   }
 
+  async getStorageMetrics() {
+    const msgs = await this.getAllMessages();
+    const outbox = await this.getOutbox();
+    const feeds = await this.getFeeds();
+    let mediaCount = 0;
+    for (const m of msgs) if (m.attachment) mediaCount += 1;
+
+    let quota = null;
+    let usage = null;
+    if (navigator.storage?.estimate) {
+      try {
+        const est = await navigator.storage.estimate();
+        quota = est.quota || null;
+        usage = est.usage || null;
+      } catch {}
+    }
+    return {
+      localMessages: msgs.length,
+      localMediaCount: mediaCount,
+      localFeeds: feeds.length,
+      outboxCount: outbox.length,
+      bytesUsed: this.bytesUsed,
+      bytesSaved: this.bytesSaved,
+      quota,
+      usage
+    };
+  }
+
+  async clearLocalCacheOnly() {
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+    await this.clearStore("feeds");
+    this.emit("feeds");
+  }
+
+  async deleteAllLocalMessages() {
+    await this.clearStore("messages");
+    await this.clearStore("outbox");
+    this.emit("refresh");
+    this.emit("outbox");
+  }
+
   async createGroup(title, photoUrl = "") {
-    const res = await fetch("/api/groups", {
+    const res = await this.apiFetch("/api/groups", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title, photoUrl, creatorUsername: this.user.username })
@@ -696,8 +974,21 @@ export class XyOfflineEngine {
     return data.conversation;
   }
 
+  async joinGroupByCode(inviteCode) {
+    const res = await this.apiFetch("/api/groups/join-link", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: this.user.username, inviteCode })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Invalid invite code");
+    await this.putOne("conversations", data.conversation);
+    this.emit("refresh");
+    return data.conversation;
+  }
+
   async updateGroupPhoto(groupId, photoUrl) {
-    const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/photo`, {
+    const res = await this.apiFetch(`/api/groups/${encodeURIComponent(groupId)}/photo`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: this.user.username, photoUrl })
@@ -709,11 +1000,11 @@ export class XyOfflineEngine {
     return data.conversation;
   }
 
-  async updateGroupSettings(groupId, { title, description }) {
-    const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/settings`, {
+  async updateGroupSettings(groupId, payload) {
+    const res = await this.apiFetch(`/api/groups/${encodeURIComponent(groupId)}/settings`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: this.user.username, title, description })
+      body: JSON.stringify({ username: this.user.username, ...payload })
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to update group settings");
@@ -723,7 +1014,7 @@ export class XyOfflineEngine {
   }
 
   async leaveGroup(groupId) {
-    const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/leave`, {
+    const res = await this.apiFetch(`/api/groups/${encodeURIComponent(groupId)}/leave`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: this.user.username })
@@ -736,10 +1027,10 @@ export class XyOfflineEngine {
     this.emit("refresh");
   }
 
-  async fetchFeedsFromServer() {
+  async fetchFeedsFromServer(category = "All") {
     if (this.mode === "offline") return;
     try {
-      const res = await fetch("/api/feeds");
+      const res = await this.apiFetch(`/api/feeds?category=${encodeURIComponent(category)}`);
       if (!res.ok) return;
       const data = await res.json();
       if (Array.isArray(data.feeds)) {
@@ -749,7 +1040,7 @@ export class XyOfflineEngine {
   }
 
   async setGroupAlias(groupId, alias) {
-    const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/alias`, {
+    const res = await this.apiFetch(`/api/groups/${encodeURIComponent(groupId)}/alias`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: this.user.username, alias })
@@ -763,7 +1054,7 @@ export class XyOfflineEngine {
   }
 
   async setContactAlias(targetUsername, alias) {
-    const res = await fetch("/api/contacts/alias", {
+    const res = await this.apiFetch("/api/contacts/alias", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ownerUsername: this.user.username, targetUsername, alias })
@@ -777,7 +1068,7 @@ export class XyOfflineEngine {
   }
 
   async startDm(toUsername) {
-    const res = await fetch("/api/dm", {
+    const res = await this.apiFetch("/api/dm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fromUsername: this.user.username, toUsername })
@@ -790,7 +1081,7 @@ export class XyOfflineEngine {
   }
 
   async inviteToGroup(groupId, toUsername) {
-    const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/invite`, {
+    const res = await this.apiFetch(`/api/groups/${encodeURIComponent(groupId)}/invite`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fromUsername: this.user.username, toUsername })
@@ -801,7 +1092,7 @@ export class XyOfflineEngine {
   }
 
   async respondToInvite(inviteId, action) {
-    const res = await fetch(`/api/invites/${encodeURIComponent(inviteId)}/respond`, {
+    const res = await this.apiFetch(`/api/invites/${encodeURIComponent(inviteId)}/respond`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username: this.user.username, action })
@@ -819,13 +1110,13 @@ export class XyOfflineEngine {
     return data;
   }
 
-  async createFeedPost({ text, media = null }) {
+  async createFeedPost({ text, media = null, category = "Community" }) {
     if (this.mode !== "offline") {
       try {
-        const res = await fetch("/api/feeds", {
+        const res = await this.apiFetch("/api/feeds", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ username: this.user.username, text, media })
+          body: JSON.stringify({ username: this.user.username, text, media, category })
         });
         const data = await res.json();
         if (res.ok && data.post) {
@@ -842,6 +1133,7 @@ export class XyOfflineEngine {
       authorAvatar: this.user.avatar,
       authorPhotoUrl: this.user.profileVisibility === "private" ? "" : (this.user.photoUrl || ""),
       authorHasXytroxLearn: Boolean(this.user.hasXytroxLearn),
+      category,
       text,
       media,
       likes: [],
@@ -854,9 +1146,36 @@ export class XyOfflineEngine {
     return localPost;
   }
 
+  async editFeedPost(feedId, text) {
+    const res = await this.apiFetch(`/api/feeds/${encodeURIComponent(feedId)}/edit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: this.user.username, text })
+    });
+    const data = await res.json();
+    if (res.ok && data.post) {
+      await this.putOne("feeds", data.post);
+      this.emit("feeds");
+    }
+  }
+
+  async deleteFeedPost(feedId) {
+    const res = await this.apiFetch(`/api/feeds/${encodeURIComponent(feedId)}/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: this.user.username })
+    });
+    if (res.ok) {
+      const tx = this.db.transaction("feeds", "readwrite");
+      tx.objectStore("feeds").delete(feedId);
+      await txDone(tx);
+      this.emit("feeds");
+    }
+  }
+
   async likeFeedPost(feedId) {
     if (this.mode !== "offline") {
-      const res = await fetch(`/api/feeds/${encodeURIComponent(feedId)}/like`, {
+      const res = await this.apiFetch(`/api/feeds/${encodeURIComponent(feedId)}/like`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: this.user.username })
@@ -871,7 +1190,7 @@ export class XyOfflineEngine {
 
   async commentFeedPost(feedId, text) {
     if (this.mode !== "offline") {
-      const res = await fetch(`/api/feeds/${encodeURIComponent(feedId)}/comment`, {
+      const res = await this.apiFetch(`/api/feeds/${encodeURIComponent(feedId)}/comment`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ username: this.user.username, text })

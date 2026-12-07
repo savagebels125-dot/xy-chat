@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "XY Chat (Zie Chat)",
+  "name": "XY Chat",
   "short_name": "XY Chat",
-  "description": "Offline-first, low-signal-efficient social chat in the Xytrox ecosystem",
+  "description": "Offline-first, connected, and intelligent social communication by Xytrox.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>XY Chat (Zie Chat) — Offline-First Social Chat</title>
+  <title>XY Chat — Offline-First Social Communication by Xytrox</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
@@ -13,12 +13,12 @@
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <!-- Landing / Sign Up / Log In / Dynamic Orbital Loader -->
+  <div id="toastRegion" class="toast-region" aria-live="polite"></div>
   <div id="experienceOverlay" class="experience-overlay hidden" aria-live="polite"></div>
 
   <div class="app-shell" id="appShell">
-    <!-- Sidebar / Menu Bar -->
-    <aside class="sidebar" id="sidebar">
+    <!-- Sidebar -->
+    <aside class="sidebar" id="sidebar" aria-label="Primary Sidebar">
       <div class="brand">
         <button id="menuBackBtn" class="icon-btn" title="Back" aria-label="Back">←</button>
         <div class="brand-logo" aria-hidden="true">
@@ -46,33 +46,30 @@
         </div>
         <div class="brand-text">
           <span class="brand-name">XY Chat</span>
-          <span class="brand-tag">Zie Chat</span>
+          <span class="brand-tag">by Xytrox</span>
         </div>
+        <button id="notifBtn" class="icon-btn" title="Notifications" aria-label="Notifications">
+          🔔<span id="notifBadge" class="dot-badge hidden">0</span>
+        </button>
         <button id="themeToggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
       </div>
 
-      <!-- Social Navigation Tabs -->
-      <div class="nav-tabs" role="tablist">
+      <!-- Primary Navigation -->
+      <nav class="nav-tabs" role="tablist" aria-label="Primary Navigation">
         <button class="nav-tab active" data-tab="chats">💬 Chats</button>
         <button class="nav-tab" data-tab="feeds">📰 Feeds</button>
         <button class="nav-tab" data-tab="people">🧭 People</button>
-      </div>
+        <button class="nav-tab" data-tab="sync">💾 Sync</button>
+        <button class="nav-tab" data-tab="settings">⚙ Settings</button>
+      </nav>
 
-      <!-- Current User Profile Card -->
-      <div class="user-card" id="userCard">
-        <div class="conv-avatar" id="userAvatar">?</div>
-        <div class="conv-meta">
-          <div class="conv-title" id="userNameDisplay">Guest</div>
-          <div class="conv-sub" id="userHandleDisplay">@guest</div>
-        </div>
-        <button id="openProfileBtn" class="mini-btn" title="Profile &amp; Settings">Profile</button>
-      </div>
-
+      <!-- Global Search Trigger -->
       <div class="sidebar-search">
-        <input id="searchInput" type="search" placeholder="Search groups &amp; DMs…" autocomplete="off" />
+        <input id="searchInput" type="search" placeholder="Filter chats or press Enter for global search…" autocomplete="off" />
+        <button id="globalSearchBtn" class="mini-btn" title="Global Search (People, Groups, Messages, Media)">🔍</button>
       </div>
 
-      <!-- Pending Group Permission Invites -->
+      <!-- Pending Group Invites -->
       <div id="invitesSection" class="hidden">
         <div class="sidebar-section-header">
           <span>Group Invites</span>
@@ -81,28 +78,32 @@
         <div class="invites-list" id="invitesList"></div>
       </div>
 
+      <!-- Groups & Communities -->
       <div class="sidebar-section-header">
-        <span>Groups</span>
-        <button id="newGroupBtn" class="mini-btn" title="Create group">+ New Group</button>
+        <span>Groups &amp; Communities</span>
+        <div style="display:flex;gap:4px;">
+          <button id="joinCodeBtn" class="mini-btn" title="Join via invite code">Join</button>
+          <button id="newGroupBtn" class="mini-btn" title="Create group">+ New</button>
+        </div>
       </div>
       <div class="conv-list" id="groupList"></div>
 
+      <!-- Recent Conversations -->
       <div class="sidebar-section-header">
-        <span>Direct Messages</span>
-        <button id="newDmBtn" class="mini-btn" title="Message a username">+ New DM</button>
+        <span>Recent Conversations</span>
+        <button id="newDmBtn" class="mini-btn" title="Message a username">+ DM</button>
       </div>
       <div class="conv-list" id="dmList"></div>
 
+      <!-- Account Footer -->
       <div class="sidebar-footer">
-        <div class="telemetry-card">
-          <div class="telemetry-row">
-            <span>Outbox Queue</span>
-            <strong id="outboxCount">0 queued</strong>
+        <div class="user-card" id="userCard">
+          <div class="conv-avatar" id="userAvatar">?</div>
+          <div class="conv-meta">
+            <div class="conv-title" id="userNameDisplay">Guest</div>
+            <div class="conv-sub" id="userHandleDisplay">@guest</div>
           </div>
-          <div class="telemetry-row">
-            <span>Data Used / Saved</span>
-            <strong id="dataStats">0 B / 0 B</strong>
-          </div>
+          <button id="openProfileBtn" class="mini-btn" title="Profile">Profile</button>
         </div>
         <button id="logoutBtn" class="logout-btn">Log Out</button>
       </div>
@@ -112,24 +113,26 @@
     <main class="chat-main">
       <header class="chat-header">
         <div class="chat-header-left">
-          <button id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="Toggle sidebar">☰</button>
+          <button id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="Open menu">☰</button>
           <button id="headerBackBtn" class="icon-btn" title="Back" aria-label="Back">←</button>
-          <div class="conv-avatar clickable" id="activeAvatar" title="View photo">ST</div>
-          <div>
-            <h1 id="activeTitle">Stacey (Xytrox)</h1>
-            <p id="activeSubtitle">@stacey · AI Chatbot</p>
+          <div class="conv-avatar clickable" id="activeAvatar" title="View profile or photo">ST</div>
+          <div style="min-width:0;">
+            <h1 id="activeTitle">Stacey (Xytrox AI)</h1>
+            <p id="activeSubtitle">@stacey · Optional AI Assistant</p>
           </div>
         </div>
 
-        <div class="signal-controls" role="group" aria-label="Chat and network controls">
-          <button id="renamePeerBtn" class="mini-btn hidden" title="Save custom contact name (only you see)">Rename</button>
-          <button id="groupInfoBtn" class="mini-btn hidden" title="Group settings, photo &amp; members">Group Settings</button>
-          <button id="inviteMemberBtn" class="mini-btn hidden" title="Invite user by username (requires their permission)">+ Invite</button>
+        <div class="signal-controls" role="group" aria-label="Conversation and connection controls">
+          <button id="convSearchBtn" class="icon-btn" title="Search in conversation">🔍</button>
+          <button id="convMenuBtn" class="icon-btn" title="Conversation options (Mute, Archive, Unread, Clear)">⋯</button>
+          <button id="renamePeerBtn" class="mini-btn hidden" title="Save custom nickname">Rename</button>
+          <button id="groupInfoBtn" class="mini-btn hidden" title="Group settings &amp; members">Group Settings</button>
+          <button id="inviteMemberBtn" class="mini-btn hidden" title="Invite member">+ Invite</button>
           <span class="signal-pill" id="signalStatusPill">
             <span class="dot" id="signalDot"></span>
             <span id="signalLabel">Online</span>
           </span>
-          <select id="modeSelect" class="mode-select" title="Simulate or force network mode">
+          <select id="modeSelect" class="mode-select" title="Connection mode">
             <option value="auto">Auto Signal</option>
             <option value="online">Online (Fast)</option>
             <option value="low-signal">Low Signal (2G)</option>
@@ -139,16 +142,34 @@
       </header>
 
       <div class="mode-banner hidden" id="modeBanner"></div>
+      <div class="info-banner hidden" id="announcementBanner"></div>
+      <div class="info-banner hidden" id="pinnedBanner"></div>
+      <div class="conv-search-bar hidden" id="convSearchBar">
+        <input id="convSearchInput" type="search" class="input-field" placeholder="Search messages in this conversation…" />
+        <button id="convSearchCloseBtn" class="mini-btn">✕</button>
+      </div>
 
-      <!-- Chat View -->
+      <!-- Chats View -->
       <section class="messages-wrap" id="messagesWrap" aria-live="polite"></section>
+      <div id="typingIndicator" class="typing-indicator hidden"></div>
 
       <!-- Feeds View -->
       <section class="feeds-wrap hidden" id="feedsWrap">
+        <div class="feed-categories" id="feedCategories">
+          <button class="mini-btn active" data-cat="All">All</button>
+          <button class="mini-btn" data-cat="Community">Community</button>
+          <button class="mini-btn" data-cat="Study">Study</button>
+          <button class="mini-btn" data-cat="Media">Media</button>
+        </div>
         <div class="feed-composer">
-          <textarea id="feedTextInput" rows="2" placeholder="Share an update, study pic, or short video (max 25 MB)…"></textarea>
+          <textarea id="feedTextInput" rows="2" placeholder="Share an update, photo, or short video (max 25 MB)…"></textarea>
           <div class="feed-composer-actions">
-            <div style="display:flex;gap:8px;align-items:center;">
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select id="feedCategorySelect" class="mode-select">
+                <option value="Community">Community</option>
+                <option value="Study">Study</option>
+                <option value="Media">Media</option>
+              </select>
               <button type="button" id="feedMediaBtn" class="mini-btn">📷 Photo / Video (≤25 MB)</button>
               <span id="feedMediaLabel" class="muted-small"></span>
             </div>
@@ -159,22 +180,30 @@
         <div id="feedsList" class="feeds-list"></div>
       </section>
 
-      <!-- People / Discover View -->
+      <!-- People View -->
       <section class="people-wrap hidden" id="peopleWrap">
         <div class="people-header">
-          <h2>Discover People on XY Chat</h2>
-          <input id="peopleSearchInput" type="search" class="input-field" placeholder="Search registered usernames…" />
+          <h2 style="margin:0 0 8px;">Discover People</h2>
+          <input id="peopleSearchInput" type="search" class="input-field" placeholder="Search registered usernames or public names…" />
         </div>
         <div id="peopleList" class="people-list"></div>
       </section>
 
-      <!-- Chat Composer -->
+      <!-- Storage & Sync View -->
+      <section class="panel-wrap hidden" id="syncWrap"></section>
+
+      <!-- Settings & Privacy View -->
+      <section class="panel-wrap hidden" id="settingsWrap"></section>
+
+      <!-- Composer -->
       <footer class="composer-wrap" id="composerWrap">
         <div id="offlineBehaviorBar" class="offline-behavior-bar hidden">
           <span>Offline send mode:</span>
           <button type="button" class="mini-btn active" id="optSendDirect">⚡ Send Offline (Immediate)</button>
           <button type="button" class="mini-btn" id="optQueueLater">⏳ Queue for Server</button>
         </div>
+        <div id="replyPreviewBar" class="reply-preview-bar hidden"></div>
+        <div id="attachmentPreviewBar" class="reply-preview-bar hidden"></div>
         <div id="voiceRecBar" class="voice-rec-bar hidden">
           <span class="rec-dot"></span>
           <span id="voiceTimer">Recording 0:00…</span>
@@ -183,22 +212,32 @@
         </div>
         <form id="composerForm" class="composer-form">
           <input type="file" id="mediaFileInput" accept="image/*,video/*" class="hidden" />
-          <button type="button" id="attachBtn" class="icon-btn" title="Send pic or short video (max 25 MB)">📎</button>
-          <button type="button" id="cameraBtn" class="icon-btn" title="Take photo or short video">📷</button>
-          <button type="button" id="voiceBtn" class="icon-btn" title="Record voice note (Online mode)">🎤</button>
+          <button type="button" id="attachBtn" class="icon-btn" title="Attach photo or video (max 25 MB)">📎</button>
+          <button type="button" id="cameraBtn" class="icon-btn" title="Take photo or video">📷</button>
+          <button type="button" id="voiceBtn" class="icon-btn" title="Record voice note (Online)">🎤</button>
           <textarea
             id="messageInput"
             rows="1"
+            maxlength="4000"
             placeholder="Message (works offline &amp; on low signal)…"
             autocomplete="off"
           ></textarea>
           <button type="submit" class="send-btn" id="sendBtn">Send</button>
         </form>
       </footer>
+
+      <!-- Deliberate Mobile Bottom Navigation -->
+      <nav class="mobile-nav-bar" aria-label="Mobile Navigation">
+        <button class="mobile-nav-item active" data-tab="chats">💬<span>Chats</span></button>
+        <button class="mobile-nav-item" data-tab="feeds">📰<span>Feeds</span></button>
+        <button class="mobile-nav-item" data-tab="people">🧭<span>People</span></button>
+        <button class="mobile-nav-item" data-tab="sync">💾<span>Sync</span></button>
+        <button class="mobile-nav-item" data-tab="settings">⚙<span>Settings</span></button>
+      </nav>
     </main>
   </div>
 
-  <!-- Action / Lightbox / Camera Modal -->
+  <!-- Modal -->
   <div class="modal-backdrop hidden" id="appModal">
     <div class="modal-card" id="appModalCard"></div>
   </div>
