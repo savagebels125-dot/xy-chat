@@ -1,6 +1,17 @@
 import { XyOfflineEngine, MAX_MEDIA_BYTES } from "./offlineEngine.js";
+import { icons } from "./icons.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
+
+function hydrateIcons(root = document) {
+  root.querySelectorAll("[data-ico]").forEach((el) => {
+    const fn = icons[el.dataset.ico];
+    if (fn) el.innerHTML = fn(Number(el.dataset.size || 18));
+  });
+}
+hydrateIcons();
+
+const msgContextMenu = $("#msgContextMenu");
 
 const toastRegion = $("#toastRegion");
 const experienceOverlay = $("#experienceOverlay");
@@ -156,14 +167,14 @@ function formatDateLabel(ts) {
 }
 
 function formatStatus(msg) {
-  if (msg.status === "failed") return { text: "⚠ Failed", cls: "failed" };
-  if (msg.status === "pending" || msg.status === "queued") return { text: "⏳ Pending", cls: "pending" };
-  if (msg.status === "sent-offline") return { text: "⚡ Sent Offline", cls: "sent-offline" };
-  if (msg.status === "mesh-delivered" || msg.viaMesh) return { text: "⚡ Mesh", cls: "mesh-delivered" };
-  if (msg.status === "sending") return { text: "↗ Sending", cls: "" };
-  if (msg.status === "read") return { text: "✓✓ Read", cls: "" };
-  if (msg.status === "sent") return { text: "✓ Sent", cls: "" };
-  return { text: "✓ Delivered", cls: "" };
+  if (msg.status === "failed") return { html: `${icons.alertCircle(12)} Failed`, cls: "failed" };
+  if (msg.status === "pending" || msg.status === "queued") return { html: `${icons.clock(12)} Pending`, cls: "pending" };
+  if (msg.status === "sent-offline") return { html: `${icons.zap(12)} Offline`, cls: "sent-offline" };
+  if (msg.status === "mesh-delivered" || msg.viaMesh) return { html: `${icons.zap(12)} Mesh`, cls: "mesh-delivered" };
+  if (msg.status === "sending") return { html: `${icons.clock(12)} Sending`, cls: "" };
+  if (msg.status === "read") return { html: `${icons.checkCheck(12)} Read`, cls: "" };
+  if (msg.status === "sent") return { html: `${icons.check(12)} Sent`, cls: "" };
+  return { html: `${icons.checkCheck(12)} Delivered`, cls: "" };
 }
 
 function setAvatarContent(el, convOrUser) {
@@ -217,23 +228,13 @@ function renderLanding() {
   experienceOverlay.innerHTML = `
     <div class="aurora-bg"><div class="aurora-orb aurora-orb-1"></div><div class="aurora-orb aurora-orb-2"></div></div>
     <div class="landing-center">
-      <div class="orbital-loader" style="margin-bottom:12px;">
-        <div class="orbital-core" style="width:64px;height:64px;font-size:28px;border-radius:18px;">X</div>
-      </div>
-      <span class="badge-pill">✦ XY Chat · by Xytrox</span>
-      <h1 class="landing-headline">Welcome to <span class="gradient-text">XY Chat</span></h1>
-      <p class="landing-sub">
-        An <strong>offline-first</strong> social communication platform built for unreliable networks—unlike WhatsApp or Discord, your chats, groups, and local mesh keep working even with zero signal.
-      </p>
-      <div class="pillars-grid">
-        <div class="pillar-card"><strong>1. Offline-First</strong>IndexedDB + Local Mesh + Outbox Sync</div>
-        <div class="pillar-card"><strong>2. Connected</strong>Permissioned groups, feeds &amp; DMs</div>
-        <div class="pillar-card"><strong>3. Intelligent</strong>Optional Stacey AI respecting privacy</div>
-      </div>
+      <img src="/icon-192.png" alt="XY Chat" class="landing-logo" />
+      <h1 class="landing-title">XY Chat</h1>
+      <p class="landing-tagline">Offline-first messaging and communities.</p>
       <div class="landing-actions">
-        <button class="btn-primary" id="goSignupBtn">Create Account →</button>
+        <button class="btn-primary" id="goSignupBtn">Get Started</button>
         <button class="btn-ghost" id="goLoginBtn">Log In</button>
-        <button class="btn-ghost ${deferredInstallPrompt ? "" : "hidden"}" id="installAppBtn">⬇ Install App</button>
+        <button class="btn-ghost ${deferredInstallPrompt ? "" : "hidden"}" id="installAppBtn">Install App</button>
       </div>
     </div>
   `;
@@ -433,25 +434,25 @@ function switchTab(tab) {
   }
 
   if (tab === "feeds") {
-    activeAvatar.textContent = "📰";
-    activeTitle.textContent = "Community Feeds";
-    activeSubtitle.textContent = "Public posts from registered XY Chat users";
+    activeAvatar.innerHTML = icons.newspaper(18);
+    activeTitle.textContent = "Feeds";
+    activeSubtitle.textContent = "Community posts";
     if (engine.mode !== "offline") engine.fetchFeedsFromServer(activeFeedCategory).then(() => renderFeeds());
     else renderFeeds();
   } else if (tab === "people") {
-    activeAvatar.textContent = "🧭";
-    activeTitle.textContent = "Discover People";
-    activeSubtitle.textContent = "Private profiles stay hidden by default";
+    activeAvatar.innerHTML = icons.users(18);
+    activeTitle.textContent = "People";
+    activeSubtitle.textContent = "Find registered users";
     renderPeople();
   } else if (tab === "sync") {
-    activeAvatar.textContent = "💾";
+    activeAvatar.innerHTML = icons.refreshCw(18);
     activeTitle.textContent = "Storage & Sync";
-    activeSubtitle.textContent = "Outbox Queue, local IndexedDB & bandwidth";
+    activeSubtitle.textContent = "Outbox & local storage";
     renderSyncView();
   } else if (tab === "settings") {
-    activeAvatar.textContent = "⚙";
-    activeTitle.textContent = "Settings & Privacy";
-    activeSubtitle.textContent = "Security, Stacey AI controls & data management";
+    activeAvatar.innerHTML = icons.settings(18);
+    activeTitle.textContent = "Settings";
+    activeSubtitle.textContent = "Privacy, Stacey AI & security";
     renderSettingsView();
   } else {
     renderConversations();
@@ -505,9 +506,8 @@ function renderUserCard() {
   const u = engine.user;
   if (!u) return;
   setAvatarContent(userAvatar, u);
-  userNameDisplay.innerHTML = `${escapeHtml(u.name)} ${u.hasXytroxLearn ? '<span class="scholar-tag" title="Verified Xytrox Learn">✦</span>' : ""}`;
-  const vis = u.profileVisibility === "private" ? "🔒 Private" : "🌐 Public";
-  userHandleDisplay.textContent = `@${u.username} · ${vis}`;
+  userNameDisplay.innerHTML = `${escapeHtml(u.name)}${u.hasXytroxLearn ? ` <span class="scholar-tag" title="Xytrox Learn Verified">${icons.sparkles(12)}</span>` : ""}`;
+  userHandleDisplay.innerHTML = `@${escapeHtml(u.username)} · ${u.profileVisibility === "private" ? icons.lock(11) : icons.globe(11)}`;
 }
 
 function updateModeUI(overrideMode = null) {
@@ -589,7 +589,7 @@ async function renderConversations() {
     const avHtml = conv.photoUrl ? `<img src="${escapeHtml(conv.photoUrl)}" alt="" />` : escapeHtml(conv.avatar || "#");
     const unreadCount = engine.unreadMap[conv.id] || 0;
     const badgeHtml = unreadCount > 0 ? `<span class="badge-count">${unreadCount}</span>` : "";
-    const muteTag = conv.muted ? " 🔕" : "";
+    const muteTag = conv.muted ? ` ${icons.bellOff(12)}` : "";
     btn.innerHTML = `
       <div class="conv-avatar">${avHtml}</div>
       <div class="conv-meta">
@@ -627,7 +627,7 @@ async function renderConversations() {
       groupInfoBtn.classList.toggle("hidden", !isGrp);
 
       if (isGrp && active.announcement) {
-        announcementBanner.textContent = `📢 Announcement: ${active.announcement}`;
+        announcementBanner.innerHTML = `<span>${icons.megaphone(14)} ${escapeHtml(active.announcement)}</span>`;
         announcementBanner.classList.remove("hidden");
       } else {
         announcementBanner.classList.add("hidden");
@@ -645,7 +645,7 @@ function renderMediaNode(att, msgId) {
 
   if (isDeferred) {
     wrap.className = "attachment-card";
-    wrap.innerHTML = `<span>📎 ${escapeHtml(att.name)} (${sizeLabel})</span>`;
+    wrap.innerHTML = `<span>${icons.paperclip(13)} ${escapeHtml(att.name)} (${sizeLabel})</span>`;
     const btn = document.createElement("button");
     btn.className = "attachment-btn";
     btn.textContent = "Tap to load";
@@ -680,7 +680,7 @@ function renderMediaNode(att, msgId) {
     wrap.appendChild(aud);
   } else {
     wrap.className = "attachment-card";
-    wrap.innerHTML = `<span>📎 ${escapeHtml(att.name || "Attachment")} · ${sizeLabel}</span>`;
+    wrap.innerHTML = `<span>${icons.paperclip(13)} ${escapeHtml(att.name || "Attachment")} · ${sizeLabel}</span>`;
   }
   return wrap;
 }
@@ -707,7 +707,7 @@ async function renderMessages() {
   const pinned = msgs.filter((m) => m.pinned);
   if (pinned.length > 0 && activeTab === "chats") {
     const lastPin = pinned[pinned.length - 1];
-    pinnedBanner.innerHTML = `<span>📌 Pinned: ${escapeHtml(lastPin.text.slice(0, 80))}</span>`;
+    pinnedBanner.innerHTML = `<span>${icons.pin(13)} Pinned: ${escapeHtml((lastPin.text || "Attachment").slice(0, 80))}</span>`;
     pinnedBanner.classList.remove("hidden");
   } else {
     pinnedBanner.classList.add("hidden");
@@ -781,9 +781,9 @@ async function renderMessages() {
     footer.className = "msg-footer";
     const st = formatStatus(msg);
     const editedTag = msg.editedAt ? " · edited" : "";
-    const pinTag = msg.pinned ? " · 📌" : "";
+    const pinTag = msg.pinned ? ` · ${icons.pin(11)}` : "";
     const metaSpan = document.createElement("span");
-    metaSpan.innerHTML = `${formatTime(msg.createdAt)}${editedTag}${pinTag} · <span class="status-badge ${st.cls}">${st.text}</span>`;
+    metaSpan.innerHTML = `${formatTime(msg.createdAt)}${editedTag}${pinTag} · <span class="status-badge ${st.cls}">${st.html}</span>`;
     footer.appendChild(metaSpan);
 
     const reactBar = document.createElement("div");
@@ -795,77 +795,104 @@ async function renderMessages() {
       chip.onclick = () => engine.toggleReaction(msg.id, emoji);
       reactBar.appendChild(chip);
     }
-
-    const quickReact = document.createElement("button");
-    quickReact.className = "react-add";
-    quickReact.textContent = "+😀";
-    quickReact.title = "React";
-    reactBar.appendChild(quickReact);
-
-    const replyBtn = document.createElement("button");
-    replyBtn.className = "msg-action-btn";
-    replyBtn.textContent = "↩";
-    replyBtn.title = "Reply";
-    replyBtn.onclick = () => setReplyTo(msg);
-    footer.appendChild(replyBtn);
-
-    const fwdBtn = document.createElement("button");
-    fwdBtn.className = "msg-action-btn";
-    fwdBtn.textContent = "↪";
-    fwdBtn.title = "Forward";
-    fwdBtn.onclick = () => openForwardModal(msg);
-    footer.appendChild(fwdBtn);
-
-    const copyBtn = document.createElement("button");
-    copyBtn.className = "msg-action-btn";
-    copyBtn.textContent = "📋";
-    copyBtn.title = "Copy text";
-    copyBtn.onclick = () => {
-      navigator.clipboard?.writeText(msg.text || "").then(() => showToast("Copied to clipboard", "success")).catch(() => {});
-    };
-    footer.appendChild(copyBtn);
-
-    const pinBtn = document.createElement("button");
-    pinBtn.className = "msg-action-btn";
-    pinBtn.textContent = "📌";
-    pinBtn.title = msg.pinned ? "Unpin" : "Pin";
-    pinBtn.onclick = () => engine.pinMessage(msg.id);
-    footer.appendChild(pinBtn);
-
-    if (isMine) {
-      const editBtn = document.createElement("button");
-      editBtn.className = "msg-action-btn";
-      editBtn.textContent = "✎";
-      editBtn.title = "Edit message";
-      editBtn.onclick = () => openEditMsgModal(msg);
-      footer.appendChild(editBtn);
-
-      const delBtn = document.createElement("button");
-      delBtn.className = "msg-action-btn danger";
-      delBtn.textContent = "🗑";
-      delBtn.title = "Delete message";
-      delBtn.onclick = () => engine.deleteMessage(msg.id);
-      footer.appendChild(delBtn);
-    }
-
     footer.appendChild(reactBar);
     row.appendChild(footer);
 
-    const picker = document.createElement("div");
-    picker.className = "emoji-picker-row hidden";
-    for (const em of ["⚡", "❤️", "😂", "🔥", "👏", "👍", "😮", "🎓"]) {
-      const eb = document.createElement("button");
-      eb.className = "emoji-opt";
-      eb.textContent = em;
-      eb.onclick = () => { picker.classList.add("hidden"); engine.toggleReaction(msg.id, em); };
-      picker.appendChild(eb);
-    }
-    quickReact.onclick = () => picker.classList.toggle("hidden");
-    row.appendChild(picker);
+    // Desktop right-click & mobile long-press context menu
+    bubble.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      openMessageContextMenu(msg, isMine, ev.clientX, ev.clientY);
+    });
+    let pressTimer = null;
+    bubble.addEventListener("touchstart", (ev) => {
+      const t = ev.touches[0];
+      pressTimer = setTimeout(() => {
+        openMessageContextMenu(msg, isMine, t.clientX, t.clientY);
+      }, 450);
+    }, { passive: true });
+    bubble.addEventListener("touchmove", () => clearTimeout(pressTimer), { passive: true });
+    bubble.addEventListener("touchend", () => clearTimeout(pressTimer), { passive: true });
 
     messagesWrap.appendChild(row);
   }
   messagesWrap.scrollTop = messagesWrap.scrollHeight;
+}
+
+function closeMessageContextMenu() {
+  msgContextMenu.classList.add("hidden");
+  msgContextMenu.innerHTML = "";
+}
+
+document.addEventListener("click", (e) => {
+  if (!msgContextMenu.classList.contains("hidden") && !msgContextMenu.contains(e.target)) {
+    closeMessageContextMenu();
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeMessageContextMenu();
+});
+
+function confirmDeleteMessage(msg) {
+  openModal(`
+    <h3>Delete Message?</h3>
+    <p>Are you sure you want to delete this message? This cannot be undone.</p>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="mC">Cancel</button>
+      <button class="btn-primary" id="mDel" style="background:var(--rose);">Delete</button>
+    </div>
+  `);
+  $("#mC", appModalCard).onclick = closeModal;
+  $("#mDel", appModalCard).onclick = async () => {
+    closeModal();
+    await engine.deleteMessage(msg.id);
+    showToast("Message deleted", "success");
+  };
+}
+
+function openMessageContextMenu(msg, isMine, x, y) {
+  msgContextMenu.innerHTML = "";
+
+  const emojiRow = document.createElement("div");
+  emojiRow.className = "ctx-emoji-row";
+  for (const em of ["❤️", "😂", "🔥", "👏", "👍", "😮"]) {
+    const b = document.createElement("button");
+    b.className = "emoji-opt";
+    b.textContent = em;
+    b.onclick = () => { closeMessageContextMenu(); engine.toggleReaction(msg.id, em); };
+    emojiRow.appendChild(b);
+  }
+  msgContextMenu.appendChild(emojiRow);
+
+  const addItem = (ico, label, handler, danger = false) => {
+    const btn = document.createElement("button");
+    btn.className = `ctx-item ${danger ? "danger" : ""}`;
+    btn.setAttribute("role", "menuitem");
+    btn.innerHTML = `${ico}<span>${label}</span>`;
+    btn.onclick = () => { closeMessageContextMenu(); handler(); };
+    msgContextMenu.appendChild(btn);
+  };
+
+  addItem(icons.reply(15), "Reply", () => setReplyTo(msg));
+  addItem(icons.forward(15), "Forward", () => openForwardModal(msg));
+  if (msg.text) {
+    addItem(icons.copy(15), "Copy Text", () => {
+      navigator.clipboard?.writeText(msg.text).then(() => showToast("Copied", "success")).catch(() => {});
+    });
+  }
+  addItem(icons.pin(15), msg.pinned ? "Unpin Message" : "Pin Message", () => engine.pinMessage(msg.id));
+  if (isMine && msg.text) {
+    addItem(icons.edit2(15), "Edit Message", () => openEditMsgModal(msg));
+  }
+  if (isMine) {
+    addItem(icons.trash2(15), "Delete Message", () => confirmDeleteMessage(msg), true);
+  }
+
+  msgContextMenu.classList.remove("hidden");
+  const rect = msgContextMenu.getBoundingClientRect();
+  const left = Math.min(x, window.innerWidth - rect.width - 12);
+  const top = Math.min(y, window.innerHeight - rect.height - 12);
+  msgContextMenu.style.left = `${Math.max(12, left)}px`;
+  msgContextMenu.style.top = `${Math.max(12, top)}px`;
 }
 
 function setReplyTo(msg) {
@@ -886,7 +913,7 @@ function setPendingAttachment(att) {
     attachmentPreviewBar.innerHTML = "";
     return;
   }
-  attachmentPreviewBar.innerHTML = `<span>📎 Ready to send: <strong>${escapeHtml(att.name)}</strong> (${formatBytes(att.sizeBytes)})</span><button type="button" class="mini-btn" id="clearAttBtn">✕</button>`;
+  attachmentPreviewBar.innerHTML = `<span>${icons.paperclip(13)} Ready: <strong>${escapeHtml(att.name)}</strong> (${formatBytes(att.sizeBytes)})</span><button type="button" class="mini-btn" id="clearAttBtn">${icons.x(13)}</button>`;
   attachmentPreviewBar.classList.remove("hidden");
   $("#clearAttBtn", attachmentPreviewBar).onclick = () => setPendingAttachment(null);
 }
@@ -998,7 +1025,7 @@ async function openGlobalSearchModal(initialQ = "") {
       addSection("People", data.people, (u) => {
         const d = document.createElement("div");
         d.className = "search-user-row";
-        d.innerHTML = `<span>${u.isPrivate ? `@${escapeHtml(u.username)} 🔒` : `${escapeHtml(u.name)} (@${escapeHtml(u.username)})`}</span>`;
+        d.innerHTML = `<span>${u.isPrivate ? `@${escapeHtml(u.username)} ${icons.lock(12)}` : `${escapeHtml(u.name)} (@${escapeHtml(u.username)})`}</span>`;
         const b = document.createElement("button");
         b.className = "mini-btn";
         b.textContent = "Profile";
@@ -1031,7 +1058,7 @@ async function openGlobalSearchModal(initialQ = "") {
       addSection("Shared Media & Files", data.media, (m) => {
         const d = document.createElement("div");
         d.className = "search-user-row";
-        d.innerHTML = `<span>📎 ${escapeHtml(m.attachment?.name || "Media")}</span>`;
+        d.innerHTML = `<span>${icons.paperclip(13)} ${escapeHtml(m.attachment?.name || "Media")}</span>`;
         const b = document.createElement("button");
         b.className = "mini-btn";
         b.textContent = "View";
@@ -1219,7 +1246,7 @@ async function openPublicProfileViewer(username) {
     `;
 
     const infoBlock = p.isPrivate
-      ? `<div class="perk-list"><div>🔒 <strong>Private Profile</strong></div><div>Profile details are hidden by this user.</div><div><strong>Mutual Groups:</strong> ${p.mutualGroups || 0}</div></div>`
+      ? `<div class="perk-list"><div>${icons.lock(13)} <strong>Private Profile</strong></div><div>Profile details are hidden by this user.</div><div><strong>Mutual Groups:</strong> ${p.mutualGroups || 0}</div></div>`
       : `<div class="perk-list">
            <div><strong>Bio:</strong> ${escapeHtml(p.bio || "—")}</div>
            ${p.courseOfStudy ? `<div><strong>Course:</strong> ${escapeHtml(p.courseOfStudy)}</div>` : ""}
@@ -1233,7 +1260,7 @@ async function openPublicProfileViewer(username) {
         <div class="conv-avatar clickable" id="pubProfAvatar" style="width:52px;height:52px;font-size:17px;">${avHtml}</div>
         <div>
           <h3 style="margin:0;">${p.isPrivate ? `@${escapeHtml(p.username)}` : escapeHtml(p.name)} ${!p.isPrivate && p.hasXytroxLearn ? '<span class="scholar-tag">✦</span>' : ""}</h3>
-          <div class="muted-small">@${escapeHtml(p.username)} · ${p.isPrivate ? "🔒 Private" : "🌐 Public"}</div>
+          <div class="muted-small">@${escapeHtml(p.username)} · ${p.isPrivate ? `${icons.lock(11)} Private` : `${icons.globe(11)} Public`}</div>
         </div>
       </div>
       ${infoBlock}
@@ -1291,7 +1318,7 @@ async function renderPeople() {
       const card = document.createElement("div");
       card.className = "person-card";
       const avHtml = !u.isPrivate && u.photoUrl ? `<img src="${escapeHtml(u.photoUrl)}" alt="" />` : escapeHtml(u.avatar);
-      const titleLine = u.isPrivate ? `@${escapeHtml(u.username)} <span class="muted-small">🔒 Private</span>` : `${escapeHtml(u.name)} ${u.hasXytroxLearn ? '<span class="scholar-tag">✦</span>' : ""}`;
+      const titleLine = u.isPrivate ? `@${escapeHtml(u.username)} <span class="muted-small">${icons.lock(11)} Private</span>` : `${escapeHtml(u.name)} ${u.hasXytroxLearn ? `<span class="scholar-tag">${icons.sparkles(12)}</span>` : ""}`;
       const subLine = u.isPrivate ? "Profile details are private" : `@${escapeHtml(u.username)} · ${escapeHtml(u.bio || "")}`;
       card.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;">
@@ -1330,7 +1357,7 @@ async function renderSyncView() {
       <p class="muted-small">Current State: <strong>${escapeHtml(engine.mode.toUpperCase())}</strong> · Data Used: <strong>${formatBytes(metrics.bytesUsed)}</strong> · Bandwidth Saved: <strong>${formatBytes(metrics.bytesSaved)}</strong></p>
       <p class="muted-small"><strong>Local Storage (IndexedDB):</strong> Keeps your messages, drafts, and outbox offline on this device. <strong>Cloud Backup (Turso):</strong> Syncs when connected so data persists across devices.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn-primary" id="syncNowBtn" style="padding:7px 14px;font-size:12px;">↻ Sync &amp; Flush Now</button>
+        <button class="btn-primary" id="syncNowBtn" style="padding:7px 14px;font-size:12px;">${icons.refreshCw(13)} Sync &amp; Flush Now</button>
       </div>
     </div>
 
@@ -1658,7 +1685,7 @@ newGroupBtn.onclick = () => {
     <input id="modalGroupTitle" class="input-field" placeholder="e.g. algorithms-study" />
     <div style="display:flex;align-items:center;gap:10px;">
       <input type="file" id="newGrpPhotoFile" accept="image/*" class="hidden" />
-      <button type="button" class="mini-btn" id="newGrpPhotoBtn">📷 Upload Group Photo</button>
+      <button type="button" class="mini-btn" id="newGrpPhotoBtn">${icons.camera(13)} Upload Group Photo</button>
       <span id="newGrpPhotoStatus" class="muted-small"></span>
     </div>
     <div class="auth-error" id="modalErr"></div>
@@ -1722,7 +1749,7 @@ newDmBtn.onclick = () => {
       for (const u of data.users || []) {
         const row = document.createElement("div");
         row.className = "search-user-row";
-        row.innerHTML = `<span>${u.isPrivate ? `@${escapeHtml(u.username)} 🔒` : `<strong>${escapeHtml(u.name)}</strong> (@${escapeHtml(u.username)})`}</span>`;
+        row.innerHTML = `<span>${u.isPrivate ? `@${escapeHtml(u.username)} ${icons.lock(12)}` : `<strong>${escapeHtml(u.name)}</strong> (@${escapeHtml(u.username)})`}</span>`;
         const pick = document.createElement("button");
         pick.className = "mini-btn";
         pick.textContent = "Message";
@@ -1805,8 +1832,8 @@ cameraBtn.onclick = async () => {
     <div class="auth-error" id="camErr"></div>
     <div class="modal-actions" style="flex-wrap:wrap;">
       <button class="btn-ghost" id="camCancel">Cancel</button>
-      <button class="btn-primary" id="camSnap">📸 Snap Photo</button>
-      <button class="btn-primary" id="camRec">🎥 Record Video</button>
+      <button class="btn-primary" id="camSnap">${icons.camera(14)} Snap Photo</button>
+      <button class="btn-primary" id="camRec">Record Video</button>
     </div>
   `);
   const stopStream = () => { if (stream) stream.getTracks().forEach((t) => t.stop()); };
@@ -1815,7 +1842,7 @@ cameraBtn.onclick = async () => {
     stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
     $("#camPreview", appModalCard).srcObject = stream;
   } catch {
-    $("#camErr", appModalCard).textContent = "Camera unavailable — use 📎 to choose a file.";
+    $("#camErr", appModalCard).textContent = "Camera unavailable — use the attach button to choose a file.";
     $("#camSnap", appModalCard).disabled = true;
     $("#camRec", appModalCard).disabled = true;
     return;
@@ -1864,7 +1891,7 @@ voiceBtn.onclick = async () => {
       const blob = new Blob(voiceChunks, { type: "audio/webm" });
       if (blob.size > MAX_MEDIA_BYTES) return showToast("Voice note exceeds 25 MB.", "error");
       const up = await engine.uploadMedia(blob, `voice-${Date.now()}.webm`);
-      await engine.sendMessage({ conversationId: activeConvId, text: "🎤 Voice note", attachment: up });
+      await engine.sendMessage({ conversationId: activeConvId, text: "Voice note", attachment: up });
     };
     mediaRecorder.start();
     voiceSeconds = 0;
@@ -1898,7 +1925,7 @@ function openProfileModal() {
       </div>
       <div style="display:flex;flex-direction:column;gap:6px;">
         <input type="file" id="profPhotoFile" accept="image/*" class="hidden" />
-        <button type="button" class="mini-btn" id="profPhotoUploadBtn">📷 Upload Profile Photo</button>
+        <button type="button" class="mini-btn" id="profPhotoUploadBtn">${icons.camera(13)} Upload Profile Photo</button>
         ${u.photoUrl ? '<button type="button" class="btn-ghost" id="profPhotoViewBtn" style="padding:4px 10px;font-size:11.5px;">View Photo</button>' : ""}
       </div>
     </div>

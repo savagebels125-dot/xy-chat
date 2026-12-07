@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>XY Chat — Offline-First Social Communication by Xytrox</title>
+  <title>XY Chat</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
@@ -20,53 +20,34 @@
     <!-- Sidebar -->
     <aside class="sidebar" id="sidebar" aria-label="Primary Sidebar">
       <div class="brand">
-        <button id="menuBackBtn" class="icon-btn" title="Back" aria-label="Back">←</button>
+        <button id="menuBackBtn" class="icon-btn" title="Back" aria-label="Back" data-ico="arrowLeft"></button>
         <div class="brand-logo" aria-hidden="true">
-          <svg viewBox="0 0 36 36" fill="none">
-            <defs>
-              <linearGradient id="xyGrad" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#1e1b4b" />
-                <stop offset="100%" stop-color="#090712" />
-              </linearGradient>
-              <linearGradient id="xyBlade1" x1="6" y1="6" x2="30" y2="30" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#e9d5ff" />
-                <stop offset="50%" stop-color="#a855f7" />
-                <stop offset="100%" stop-color="#5b21b6" />
-              </linearGradient>
-              <linearGradient id="xyBlade2" x1="30" y1="6" x2="6" y2="30" gradientUnits="userSpaceOnUse">
-                <stop offset="0%" stop-color="#c4b5fd" />
-                <stop offset="100%" stop-color="#7c3aed" />
-              </linearGradient>
-            </defs>
-            <rect width="36" height="36" rx="10" fill="url(#xyGrad)" stroke="#8b5cf6" stroke-width="1" />
-            <polygon points="8,8 14,8 28,28 22,28" fill="url(#xyBlade1)" />
-            <polygon points="28,8 22,8 8,28 14,28" fill="url(#xyBlade2)" opacity="0.92" />
-            <polygon points="18,14 21,18 18,22 15,18" fill="#f5f3ff" />
-          </svg>
+          <img src="/icon-192.png" alt="XY Chat" width="32" height="32" style="border-radius:9px;display:block;" />
         </div>
         <div class="brand-text">
           <span class="brand-name">XY Chat</span>
           <span class="brand-tag">by Xytrox</span>
         </div>
         <button id="notifBtn" class="icon-btn" title="Notifications" aria-label="Notifications">
-          🔔<span id="notifBadge" class="dot-badge hidden">0</span>
+          <span data-ico="bell"></span>
+          <span id="notifBadge" class="dot-badge hidden">0</span>
         </button>
-        <button id="themeToggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">◐</button>
+        <button id="themeToggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme" data-ico="sunMoon"></button>
       </div>
 
       <!-- Primary Navigation -->
       <nav class="nav-tabs" role="tablist" aria-label="Primary Navigation">
-        <button class="nav-tab active" data-tab="chats">💬 Chats</button>
-        <button class="nav-tab" data-tab="feeds">📰 Feeds</button>
-        <button class="nav-tab" data-tab="people">🧭 People</button>
-        <button class="nav-tab" data-tab="sync">💾 Sync</button>
-        <button class="nav-tab" data-tab="settings">⚙ Settings</button>
+        <button class="nav-tab active" data-tab="chats"><span data-ico="messageSquare" data-size="14"></span><span>Chats</span></button>
+        <button class="nav-tab" data-tab="feeds"><span data-ico="newspaper" data-size="14"></span><span>Feeds</span></button>
+        <button class="nav-tab" data-tab="people"><span data-ico="users" data-size="14"></span><span>People</span></button>
+        <button class="nav-tab" data-tab="sync"><span data-ico="refreshCw" data-size="14"></span><span>Sync</span></button>
+        <button class="nav-tab" data-tab="settings"><span data-ico="settings" data-size="14"></span><span>Settings</span></button>
       </nav>
 
-      <!-- Global Search Trigger -->
+      <!-- Global Search -->
       <div class="sidebar-search">
-        <input id="searchInput" type="search" placeholder="Filter chats or press Enter for global search…" autocomplete="off" />
-        <button id="globalSearchBtn" class="mini-btn" title="Global Search (People, Groups, Messages, Media)">🔍</button>
+        <input id="searchInput" type="search" placeholder="Filter or press Enter to search…" autocomplete="off" />
+        <button id="globalSearchBtn" class="icon-btn" title="Global Search" aria-label="Global Search" data-ico="search"></button>
       </div>
 
       <!-- Pending Group Invites -->
@@ -80,7 +61,7 @@
 
       <!-- Groups & Communities -->
       <div class="sidebar-section-header">
-        <span>Groups &amp; Communities</span>
+        <span>Groups</span>
         <div style="display:flex;gap:4px;">
           <button id="joinCodeBtn" class="mini-btn" title="Join via invite code">Join</button>
           <button id="newGroupBtn" class="mini-btn" title="Create group">+ New</button>
@@ -90,7 +71,7 @@
 
       <!-- Recent Conversations -->
       <div class="sidebar-section-header">
-        <span>Recent Conversations</span>
+        <span>Conversations</span>
         <button id="newDmBtn" class="mini-btn" title="Message a username">+ DM</button>
       </div>
       <div class="conv-list" id="dmList"></div>
@@ -113,18 +94,18 @@
     <main class="chat-main">
       <header class="chat-header">
         <div class="chat-header-left">
-          <button id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="Open menu">☰</button>
-          <button id="headerBackBtn" class="icon-btn" title="Back" aria-label="Back">←</button>
+          <button id="mobileMenuBtn" class="icon-btn mobile-only" aria-label="Open menu" data-ico="menu"></button>
+          <button id="headerBackBtn" class="icon-btn" title="Back" aria-label="Back" data-ico="arrowLeft"></button>
           <div class="conv-avatar clickable" id="activeAvatar" title="View profile or photo">ST</div>
           <div style="min-width:0;">
-            <h1 id="activeTitle">Stacey (Xytrox AI)</h1>
-            <p id="activeSubtitle">@stacey · Optional AI Assistant</p>
+            <h1 id="activeTitle">Stacey</h1>
+            <p id="activeSubtitle">@stacey · Xytrox AI</p>
           </div>
         </div>
 
         <div class="signal-controls" role="group" aria-label="Conversation and connection controls">
-          <button id="convSearchBtn" class="icon-btn" title="Search in conversation">🔍</button>
-          <button id="convMenuBtn" class="icon-btn" title="Conversation options (Mute, Archive, Unread, Clear)">⋯</button>
+          <button id="convSearchBtn" class="icon-btn" title="Search in conversation" aria-label="Search in conversation" data-ico="search"></button>
+          <button id="convMenuBtn" class="icon-btn" title="Conversation options" aria-label="Conversation options" data-ico="moreHorizontal"></button>
           <button id="renamePeerBtn" class="mini-btn hidden" title="Save custom nickname">Rename</button>
           <button id="groupInfoBtn" class="mini-btn hidden" title="Group settings &amp; members">Group Settings</button>
           <button id="inviteMemberBtn" class="mini-btn hidden" title="Invite member">+ Invite</button>
@@ -133,10 +114,10 @@
             <span id="signalLabel">Online</span>
           </span>
           <select id="modeSelect" class="mode-select" title="Connection mode">
-            <option value="auto">Auto Signal</option>
-            <option value="online">Online (Fast)</option>
-            <option value="low-signal">Low Signal (2G)</option>
-            <option value="offline">Offline Mode</option>
+            <option value="auto">Auto</option>
+            <option value="online">Online</option>
+            <option value="low-signal">Low Signal</option>
+            <option value="offline">Offline</option>
           </select>
         </div>
       </header>
@@ -146,7 +127,7 @@
       <div class="info-banner hidden" id="pinnedBanner"></div>
       <div class="conv-search-bar hidden" id="convSearchBar">
         <input id="convSearchInput" type="search" class="input-field" placeholder="Search messages in this conversation…" />
-        <button id="convSearchCloseBtn" class="mini-btn">✕</button>
+        <button id="convSearchCloseBtn" class="icon-btn" aria-label="Close search" data-ico="x"></button>
       </div>
 
       <!-- Chats View -->
@@ -170,10 +151,10 @@
                 <option value="Study">Study</option>
                 <option value="Media">Media</option>
               </select>
-              <button type="button" id="feedMediaBtn" class="mini-btn">📷 Photo / Video (≤25 MB)</button>
+              <button type="button" id="feedMediaBtn" class="mini-btn"><span data-ico="camera" data-size="14"></span> Photo / Video</button>
               <span id="feedMediaLabel" class="muted-small"></span>
             </div>
-            <button type="button" id="postFeedBtn" class="send-btn">Post to Feed</button>
+            <button type="button" id="postFeedBtn" class="send-btn">Post</button>
           </div>
           <input type="file" id="feedFileInput" accept="image/*,video/*" class="hidden" />
         </div>
@@ -183,8 +164,8 @@
       <!-- People View -->
       <section class="people-wrap hidden" id="peopleWrap">
         <div class="people-header">
-          <h2 style="margin:0 0 8px;">Discover People</h2>
-          <input id="peopleSearchInput" type="search" class="input-field" placeholder="Search registered usernames or public names…" />
+          <h2 style="margin:0 0 8px;">People</h2>
+          <input id="peopleSearchInput" type="search" class="input-field" placeholder="Search usernames or public names…" />
         </div>
         <div id="peopleList" class="people-list"></div>
       </section>
@@ -198,44 +179,47 @@
       <!-- Composer -->
       <footer class="composer-wrap" id="composerWrap">
         <div id="offlineBehaviorBar" class="offline-behavior-bar hidden">
-          <span>Offline send mode:</span>
-          <button type="button" class="mini-btn active" id="optSendDirect">⚡ Send Offline (Immediate)</button>
-          <button type="button" class="mini-btn" id="optQueueLater">⏳ Queue for Server</button>
+          <span>Offline mode:</span>
+          <button type="button" class="mini-btn active" id="optSendDirect">Immediate Send</button>
+          <button type="button" class="mini-btn" id="optQueueLater">Queue for Server</button>
         </div>
         <div id="replyPreviewBar" class="reply-preview-bar hidden"></div>
         <div id="attachmentPreviewBar" class="reply-preview-bar hidden"></div>
         <div id="voiceRecBar" class="voice-rec-bar hidden">
           <span class="rec-dot"></span>
           <span id="voiceTimer">Recording 0:00…</span>
-          <button type="button" id="voiceStopBtn" class="send-btn" style="padding:4px 10px;font-size:12px;">Send Voice Note</button>
+          <button type="button" id="voiceStopBtn" class="send-btn" style="padding:4px 10px;font-size:12px;">Send</button>
           <button type="button" id="voiceCancelBtn" class="btn-ghost" style="padding:4px 10px;font-size:12px;">Cancel</button>
         </div>
         <form id="composerForm" class="composer-form">
           <input type="file" id="mediaFileInput" accept="image/*,video/*" class="hidden" />
-          <button type="button" id="attachBtn" class="icon-btn" title="Attach photo or video (max 25 MB)">📎</button>
-          <button type="button" id="cameraBtn" class="icon-btn" title="Take photo or video">📷</button>
-          <button type="button" id="voiceBtn" class="icon-btn" title="Record voice note (Online)">🎤</button>
+          <button type="button" id="attachBtn" class="icon-btn" title="Attach photo or video (max 25 MB)" aria-label="Attach media" data-ico="paperclip"></button>
+          <button type="button" id="cameraBtn" class="icon-btn" title="Take photo or video" aria-label="Camera" data-ico="camera"></button>
+          <button type="button" id="voiceBtn" class="icon-btn" title="Record voice note (Online)" aria-label="Voice note" data-ico="mic"></button>
           <textarea
             id="messageInput"
             rows="1"
             maxlength="4000"
-            placeholder="Message (works offline &amp; on low signal)…"
+            placeholder="Message…"
             autocomplete="off"
           ></textarea>
-          <button type="submit" class="send-btn" id="sendBtn">Send</button>
+          <button type="submit" class="send-btn" id="sendBtn" aria-label="Send message"><span data-ico="send" data-size="15"></span></button>
         </form>
       </footer>
 
-      <!-- Deliberate Mobile Bottom Navigation -->
+      <!-- Mobile Bottom Navigation -->
       <nav class="mobile-nav-bar" aria-label="Mobile Navigation">
-        <button class="mobile-nav-item active" data-tab="chats">💬<span>Chats</span></button>
-        <button class="mobile-nav-item" data-tab="feeds">📰<span>Feeds</span></button>
-        <button class="mobile-nav-item" data-tab="people">🧭<span>People</span></button>
-        <button class="mobile-nav-item" data-tab="sync">💾<span>Sync</span></button>
-        <button class="mobile-nav-item" data-tab="settings">⚙<span>Settings</span></button>
+        <button class="mobile-nav-item active" data-tab="chats"><span data-ico="messageSquare" data-size="18"></span><span>Chats</span></button>
+        <button class="mobile-nav-item" data-tab="feeds"><span data-ico="newspaper" data-size="18"></span><span>Feeds</span></button>
+        <button class="mobile-nav-item" data-tab="people"><span data-ico="users" data-size="18"></span><span>People</span></button>
+        <button class="mobile-nav-item" data-tab="sync"><span data-ico="refreshCw" data-size="18"></span><span>Sync</span></button>
+        <button class="mobile-nav-item" data-tab="settings"><span data-ico="settings" data-size="18"></span><span>Settings</span></button>
       </nav>
     </main>
   </div>
+
+  <!-- Message Context Menu (Right-click / Long-press) -->
+  <div id="msgContextMenu" class="context-menu hidden" role="menu" aria-label="Message actions"></div>
 
   <!-- Modal -->
   <div class="modal-backdrop hidden" id="appModal">

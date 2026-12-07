@@ -1,9 +1,10 @@
-const CACHE_NAME = "xy-chat-shell-v15";
+const CACHE_NAME = "xy-chat-shell-v16";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/styles.css",
   "/app.js",
+  "/icons.js",
   "/offlineEngine.js",
   "/manifest.webmanifest",
   "/icon-192.png",
