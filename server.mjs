@@ -143,7 +143,9 @@ function loadDb() {
 
 function saveDb(data) {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  fs.writeFileSync(DB_PATH, JSON.stringify(data, null, 2), "utf-8");
+  const tmpPath = `${DB_PATH}.tmp`;
+  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8");
+  fs.renameSync(tmpPath, DB_PATH);
 }
 
 function ensureUserStaceyDm(db, username) {
@@ -476,15 +478,43 @@ const server = http.createServer(async (req, res) => {
       if (username === "stacey") return sendJson(res, 403, { error: "Cannot log in as @stacey." });
 
       const db = loadDb();
-      const user = db.users.find((u) => u.username === username && !u.isVirtual);
+      let user = db.users.find((u) => u.username === username && !u.isVirtual);
       if (!user) {
-        return sendJson(res, 404, { error: `No account found for @${username}. Sign up first!` });
-      }
-      if (user.passwordHash && password && user.passwordHash !== hashSecret(password)) {
-        return sendJson(res, 401, { error: "Incorrect password/PIN." });
-      }
-      if (user.passwordHash && !password) {
-        return sendJson(res, 401, { error: "Password/PIN required for this account." });
+        // Restore account seamlessly if server storage reset (e.g., Render free tier ephemeral restart)
+        const rp = body.restoreProfile;
+        if (rp && normalizeUsername(rp.username) === username) {
+          const expectedHash = rp.passwordHash || "";
+          if (expectedHash && (!password || hashSecret(password) !== expectedHash)) {
+            return sendJson(res, 401, { error: "Incorrect password/PIN." });
+          }
+          user = {
+            id: rp.id || `usr-${Date.now().toString(36)}`,
+            username,
+            name: String(rp.name || username).trim(),
+            avatar: rp.avatar || makeAvatar(rp.name || username),
+            photoUrl: String(rp.photoUrl || ""),
+            bio: String(rp.bio || "On XY Chat (Zie Chat)").trim(),
+            courseOfStudy: String(rp.courseOfStudy || "").trim(),
+            profileVisibility: rp.profileVisibility === "private" ? "private" : "public",
+            hasXytroxLearn: Boolean(rp.hasXytroxLearn),
+            xytroxLearnUsername: String(rp.xytroxLearnUsername || ""),
+            xytroxLearnTier: rp.xytroxLearnTier || "free",
+            contactAliases: rp.contactAliases || {},
+            passwordHash: password ? hashSecret(password) : expectedHash,
+            isVirtual: false,
+            createdAt: rp.createdAt || Date.now()
+          };
+          db.users.push(user);
+        } else {
+          return sendJson(res, 404, { error: `No account found for @${username}. Sign up first!` });
+        }
+      } else {
+        if (user.passwordHash && password && user.passwordHash !== hashSecret(password)) {
+          return sendJson(res, 401, { error: "Incorrect password/PIN." });
+        }
+        if (user.passwordHash && !password) {
+          return sendJson(res, 401, { error: "Password/PIN required for this account." });
+        }
       }
 
       ensureUserStaceyDm(db, username);

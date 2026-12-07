@@ -81,6 +81,33 @@ window.addEventListener("beforeinstallprompt", (e) => {
   if (btn) btn.classList.remove("hidden");
 });
 
+const KNOWN_ACCOUNTS_KEY = "xy_chat_known_accounts";
+
+async function sha256Hex(str) {
+  if (crypto?.subtle) {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(str || "")));
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return "";
+}
+
+function getKnownAccounts() {
+  try {
+    return JSON.parse(localStorage.getItem(KNOWN_ACCOUNTS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+}
+
+async function rememberKnownAccount(user, rawPassword = "") {
+  if (!user?.username) return;
+  const map = getKnownAccounts();
+  const prev = map[user.username] || {};
+  const passwordHash = rawPassword ? await sha256Hex(rawPassword) : (prev.passwordHash || "");
+  map[user.username] = { ...user, passwordHash };
+  localStorage.setItem(KNOWN_ACCOUNTS_KEY, JSON.stringify(map));
+}
+
 function escapeHtml(str) {
   return String(str || "")
     .replaceAll("&", "&amp;")
@@ -240,6 +267,7 @@ function renderSignUp() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Sign up failed");
+      await rememberKnownAccount(data.user, $("#suPassword", experienceOverlay).value);
       await engine.setUser(data.user);
       activeConvId = engine.staceyDmId();
       screenMode = "loading";
@@ -278,22 +306,34 @@ function renderLogin() {
     e.preventDefault();
     const errEl = $("#liError", experienceOverlay);
     errEl.textContent = "";
+    const username = $("#liUsername", experienceOverlay).value.trim().replace(/^@+/, "").toLowerCase();
+    const password = $("#liPassword", experienceOverlay).value;
+    const known = getKnownAccounts()[username] || null;
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: $("#liUsername", experienceOverlay).value,
-          password: $("#liPassword", experienceOverlay).value
-        })
+        body: JSON.stringify({ username, password, restoreProfile: known })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Log in failed");
+      await rememberKnownAccount(data.user, password);
       await engine.setUser(data.user);
       activeConvId = engine.staceyDmId();
       screenMode = "loading";
       renderExperience();
     } catch (err) {
+      // Allow offline login if account exists in local device vault
+      if (!navigator.onLine && known) {
+        const enteredHash = await sha256Hex(password);
+        if (!known.passwordHash || enteredHash === known.passwordHash) {
+          await engine.setUser(known);
+          activeConvId = engine.staceyDmId();
+          screenMode = "loading";
+          renderExperience();
+          return;
+        }
+      }
       errEl.textContent = err.message;
     }
   };
@@ -1527,6 +1567,7 @@ function openProfileModal() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Update failed");
+      await rememberKnownAccount(data.user);
       await engine.updateUser(data.user);
       closeModal();
     } catch (err) {
