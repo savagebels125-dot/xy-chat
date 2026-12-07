@@ -5,17 +5,18 @@ import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createInitialData } from "./data/seed.mjs";
 import { generateStaceyChatReply } from "./aiEngine.mjs";
+import { DbStore } from "./dbStore.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_DIR = process.env.XY_DATA_DIR ? path.resolve(process.env.XY_DATA_DIR) : path.join(__dirname, "data");
-const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
-const DB_PATH = path.join(DATA_DIR, "db.json");
-const XYTROX_LEARN_DB_PATH = path.resolve(__dirname, "..", "xytrox-learn", "data", "db.json");
 const PORT = Number(process.env.PORT || 4174);
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
 const LEARN_CODE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+
+const store = new DbStore({ dataDir: DATA_DIR, createInitialData });
+await store.init();
 
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",
@@ -123,29 +124,14 @@ function pushXytroxLearnNotification({ learnUsername, xyUsername, code }) {
   }
 }
 
+const XYTROX_LEARN_DB_PATH = path.resolve(__dirname, "..", "xytrox-learn", "data", "db.json");
+
 function loadDb() {
-  try {
-    if (fs.existsSync(DB_PATH)) {
-      const parsed = JSON.parse(fs.readFileSync(DB_PATH, "utf-8"));
-      if (!Array.isArray(parsed.groupInvites)) parsed.groupInvites = [];
-      if (!Array.isArray(parsed.feeds)) parsed.feeds = [];
-      if (!Array.isArray(parsed.pendingLearnLinks)) parsed.pendingLearnLinks = [];
-      return parsed;
-    }
-  } catch (err) {
-    console.error("Failed to read db.json, resetting:", err.message);
-  }
-  const initial = createInitialData();
-  initial.pendingLearnLinks = [];
-  saveDb(initial);
-  return initial;
+  return store.loadDb();
 }
 
 function saveDb(data) {
-  fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
-  const tmpPath = `${DB_PATH}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8");
-  fs.renameSync(tmpPath, DB_PATH);
+  store.saveDb(data);
 }
 
 function ensureUserStaceyDm(db, username) {
@@ -404,8 +390,7 @@ const server = http.createServer(async (req, res) => {
       const extFromMime = Object.entries(MIME_TYPES).find(([, v]) => v.startsWith(mime))?.[0] || path.extname(origName) || ".bin";
       const fileId = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString("hex")}${extFromMime}`;
 
-      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-      fs.writeFileSync(path.join(UPLOADS_DIR, fileId), rawBuf);
+      await store.saveUpload(fileId, mime, rawBuf);
 
       return sendJson(res, 201, {
         url: `/uploads/${fileId}`,
@@ -419,8 +404,21 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "GET" && pathname.startsWith("/uploads/")) {
-    const rel = pathname.slice("/uploads/".length);
-    return serveFileFromDir(UPLOADS_DIR, rel, res, "public, max-age=86400");
+    const fileId = path.basename(pathname.slice("/uploads/".length));
+    const item = await store.getUpload(fileId);
+    if (!item) {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
+    const ext = path.extname(fileId).toLowerCase();
+    res.writeHead(200, {
+      "Content-Type": item.mime || MIME_TYPES[ext] || "application/octet-stream",
+      "Cache-Control": "public, max-age=86400",
+      "Content-Length": item.buffer.length
+    });
+    res.end(item.buffer);
+    return;
   }
 
   // Sign Up
