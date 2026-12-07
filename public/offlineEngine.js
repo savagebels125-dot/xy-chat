@@ -82,8 +82,31 @@ export class XyOfflineEngine {
         if (!data || data.originTab === this.tabId || !this.db || !this.user) return;
         if (data.type === "mesh-message" && data.message) {
           const msg = { ...data.message, viaMesh: true };
+          const convId = msg.conversationId || "";
+          const u = this.user.username;
+          const isStaceyForOther = convId.startsWith("dm-stacey--") && convId !== this.staceyDmId();
+          if (isStaceyForOther) return;
+          const convs = await this.getConversations();
+          if (!convs.some((c) => c.id === convId)) {
+            if (convId.startsWith("dm-") && convId.includes(u)) {
+              const peer = msg.senderUsername || "peer";
+              await this.putOne("conversations", {
+                id: convId,
+                type: "dm",
+                participants: [u, peer].sort(),
+                title: `@${peer}`,
+                subtitle: `Direct message · @${peer}`,
+                avatar: peer.slice(0, 2).toUpperCase()
+              });
+            } else if (data.conversation) {
+              await this.putOne("conversations", data.conversation);
+            }
+          }
           await this.putOne("messages", msg);
           this.emit("message", msg);
+        } else if (data.type === "mesh-delete" && data.messageId) {
+          await this.removeMessageLocally(data.messageId);
+          this.emit("refresh");
         } else if (data.type === "mesh-reaction" && data.payload) {
           await this.applyReactionLocally(data.payload.messageId, data.payload.emoji, data.payload.userId);
           this.emit("refresh");
@@ -302,10 +325,22 @@ export class XyOfflineEngine {
       try {
         const msg = JSON.parse(ev.data);
         const convs = await this.getConversations();
-        if (convs.some((c) => c.id === msg.conversationId)) {
+        if (!convs.some((c) => c.id === msg.conversationId)) {
+          await this.syncFromServer(this.mode === "low-signal");
+        }
+        const updatedConvs = await this.getConversations();
+        if (updatedConvs.some((c) => c.id === msg.conversationId)) {
           await this.mergeServerMessage(msg);
           this.emit("message", msg);
         }
+      } catch {}
+    });
+    this.eventSource.addEventListener("message-deleted", async (ev) => {
+      try {
+        const d = JSON.parse(ev.data);
+        if (d.id) await this.removeMessageLocally(d.id);
+        if (d.clientId) await this.removeMessageLocally(d.clientId);
+        this.emit("refresh");
       } catch {}
     });
     this.eventSource.addEventListener("conversation", async (ev) => {
@@ -371,6 +406,10 @@ export class XyOfflineEngine {
       const url = `/api/sync?since=${this.lastSyncAt}&username=${encodeURIComponent(this.user.username)}${compact ? "&compact=1" : ""}`;
       const res = await fetch(url, { headers });
 
+      if (res.status === 401) {
+        this.emit("session-expired");
+        return;
+      }
       if (res.status === 304) {
         await this.recordTraffic(0, 2400);
         return;
@@ -497,9 +536,12 @@ export class XyOfflineEngine {
 
     if (!isOffline || this.offlineBehavior === "send") {
       if (this.mesh) {
+        const convs = await this.getConversations();
+        const conv = convs.find((c) => c.id === conversationId) || null;
         this.mesh.postMessage({
           type: "mesh-message",
           originTab: this.tabId,
+          conversation: conv,
           message: { ...msg, status: isOffline ? "sent-offline" : "mesh-delivered" }
         });
       }
@@ -534,6 +576,30 @@ export class XyOfflineEngine {
 
     if (!isOffline) this.scheduleFlush();
     return msg;
+  }
+
+  async removeMessageLocally(msgId) {
+    if (!this.db || !msgId) return;
+    const tx = this.db.transaction("messages", "readwrite");
+    tx.objectStore("messages").delete(msgId);
+    await txDone(tx);
+  }
+
+  async deleteMessage(msgId) {
+    await this.removeMessageLocally(msgId);
+    if (this.mesh) {
+      this.mesh.postMessage({ type: "mesh-delete", originTab: this.tabId, messageId: msgId });
+    }
+    if (this.mode !== "offline" && this.user) {
+      try {
+        await fetch(`/api/messages/${encodeURIComponent(msgId)}/delete`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: this.user.username })
+        });
+      } catch {}
+    }
+    this.emit("refresh");
   }
 
   async toggleReaction(messageId, emoji) {
@@ -641,6 +707,45 @@ export class XyOfflineEngine {
     await this.putOne("conversations", data.conversation);
     this.emit("refresh");
     return data.conversation;
+  }
+
+  async updateGroupSettings(groupId, { title, description }) {
+    const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/settings`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: this.user.username, title, description })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to update group settings");
+    await this.putOne("conversations", data.conversation);
+    this.emit("refresh");
+    return data.conversation;
+  }
+
+  async leaveGroup(groupId) {
+    const res = await fetch(`/api/groups/${encodeURIComponent(groupId)}/leave`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: this.user.username })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to leave group");
+    const tx = this.db.transaction("conversations", "readwrite");
+    tx.objectStore("conversations").delete(groupId);
+    await txDone(tx);
+    this.emit("refresh");
+  }
+
+  async fetchFeedsFromServer() {
+    if (this.mode === "offline") return;
+    try {
+      const res = await fetch("/api/feeds");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.feeds)) {
+        await this.putMany("feeds", data.feeds);
+      }
+    } catch {}
   }
 
   async setGroupAlias(groupId, alias) {

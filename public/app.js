@@ -115,7 +115,14 @@ function setAvatarContent(el, convOrUser) {
   }
 }
 
-const engine = new XyOfflineEngine((eventType) => {
+const engine = new XyOfflineEngine(async (eventType) => {
+  if (eventType === "session-expired") {
+    await engine.logout();
+    activeConvId = null;
+    screenMode = "login";
+    renderExperience();
+    return;
+  }
   if (screenMode !== "app") return;
   if (eventType === "mode") updateModeUI();
   if (eventType === "telemetry") updateTelemetryUI();
@@ -351,7 +358,6 @@ function switchTab(tab) {
   composerWrap.classList.toggle("hidden", tab !== "chats");
   feedsWrap.classList.toggle("hidden", tab !== "feeds");
   peopleWrap.classList.toggle("hidden", tab !== "people");
-  headerBackBtn.classList.toggle("hidden", tab === "chats");
 
   if (tab === "feeds") {
     activeAvatar.textContent = "📰";
@@ -361,7 +367,7 @@ function switchTab(tab) {
     groupInfoBtn.classList.add("hidden");
     inviteMemberBtn.classList.add("hidden");
     if (engine.mode !== "offline") {
-      engine.syncFromServer(engine.mode === "low-signal").then(() => renderFeeds());
+      engine.fetchFeedsFromServer().then(() => renderFeeds());
     } else {
       renderFeeds();
     }
@@ -398,7 +404,17 @@ menuBackBtn.onclick = () => {
   }
 };
 
-headerBackBtn.onclick = () => switchTab("chats");
+headerBackBtn.onclick = () => {
+  if (activeTab !== "chats") {
+    switchTab("chats");
+  } else if (window.innerWidth <= 780) {
+    sidebar.classList.add("open");
+  } else if (activeConvId !== engine.staceyDmId()) {
+    activeConvId = engine.staceyDmId();
+    renderConversations();
+    renderMessages();
+  }
+};
 
 /* ---------------- MAIN CHAT UI ---------------- */
 
@@ -549,20 +565,25 @@ function renderMediaNode(att, msgId) {
   }
 
   wrap.className = "media-preview";
-  const mime = att.mimeType || "";
-  if (mime.startsWith("image/") && att.url) {
+  const mime = (att.mimeType || "").toLowerCase();
+  const name = (att.name || "").toLowerCase();
+  const isImg = mime.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(name) || String(att.url || "").startsWith("data:image/");
+  const isVid = mime.startsWith("video/") || /\.(mp4|webm|mov|m4v)$/i.test(name) || String(att.url || "").startsWith("data:video/");
+  const isAud = mime.startsWith("audio/") || /\.(mp3|wav|ogg|m4a)$/i.test(name) || String(att.url || "").startsWith("data:audio/");
+
+  if (isImg && att.url) {
     const img = document.createElement("img");
     img.src = att.url;
     img.alt = att.name || "Photo";
     img.onclick = () => openPhotoLightbox(att.url, att.name || "Photo");
     wrap.appendChild(img);
-  } else if (mime.startsWith("video/") && att.url) {
+  } else if (isVid && att.url) {
     const vid = document.createElement("video");
     vid.src = att.url;
     vid.controls = true;
     vid.playsInline = true;
     wrap.appendChild(vid);
-  } else if (mime.startsWith("audio/") && att.url) {
+  } else if (isAud && att.url) {
     const aud = document.createElement("audio");
     aud.src = att.url;
     aud.controls = true;
@@ -632,12 +653,37 @@ async function renderMessages() {
     }
     const quickReact = document.createElement("button");
     quickReact.className = "react-add";
-    quickReact.textContent = "+⚡";
-    quickReact.onclick = () => engine.toggleReaction(msg.id, "⚡");
+    quickReact.textContent = "+😀";
+    quickReact.title = "React with emoji";
     reactBar.appendChild(quickReact);
+
+    if (isMine) {
+      const delBtn = document.createElement("button");
+      delBtn.className = "msg-delete-btn";
+      delBtn.textContent = "🗑";
+      delBtn.title = "Delete message";
+      delBtn.onclick = () => engine.deleteMessage(msg.id);
+      footer.appendChild(delBtn);
+    }
 
     footer.appendChild(reactBar);
     row.appendChild(footer);
+
+    const picker = document.createElement("div");
+    picker.className = "emoji-picker-row hidden";
+    for (const em of ["⚡", "❤️", "😂", "🔥", "👏", "👍", "😮", "🎓"]) {
+      const eb = document.createElement("button");
+      eb.className = "emoji-opt";
+      eb.textContent = em;
+      eb.onclick = () => {
+        picker.classList.add("hidden");
+        engine.toggleReaction(msg.id, em);
+      };
+      picker.appendChild(eb);
+    }
+    quickReact.onclick = () => picker.classList.toggle("hidden");
+    row.appendChild(picker);
+
     messagesWrap.appendChild(row);
   }
   messagesWrap.scrollTop = messagesWrap.scrollHeight;
@@ -934,8 +980,8 @@ groupInfoBtn.onclick = () => {
   if (!grp) return;
   const myAlias = grp.memberAliases?.[engine.user?.username] || "";
   openModal(`
-    <h3>${escapeHtml(grp.title)} · Group Info</h3>
-    <p>${escapeHtml(grp.subtitle || "")}</p>
+    <h3>${escapeHtml(grp.title)} · Group Settings</h3>
+    <p>${escapeHtml(grp.description || grp.subtitle || "")}</p>
     <div style="display:flex;align-items:center;gap:14px;">
       <div class="conv-avatar clickable" id="grpPhotoPreview" style="width:64px;height:64px;font-size:20px;">
         ${grp.photoUrl ? `<img src="${escapeHtml(grp.photoUrl)}" alt="" />` : escapeHtml(grp.avatar)}
@@ -945,6 +991,12 @@ groupInfoBtn.onclick = () => {
         <button class="btn-primary" id="grpPhotoUploadBtn" style="padding:7px 12px;font-size:12px;">Upload Group Photo</button>
         ${grp.photoUrl ? '<button class="btn-ghost" id="grpPhotoViewBtn" style="padding:5px 10px;font-size:12px;">View Full Photo</button>' : ""}
       </div>
+    </div>
+    <div class="perk-list">
+      <strong>Group Name &amp; Description:</strong>
+      <input id="grpTitleInput" class="input-field" value="${escapeHtml(grp.title.replace(/^#\s*/, ""))}" placeholder="Group name" style="padding:7px 10px;font-size:12.5px;" />
+      <input id="grpDescInput" class="input-field" value="${escapeHtml(grp.description || "")}" placeholder="Group description (optional)" style="padding:7px 10px;font-size:12.5px;" />
+      <button type="button" class="mini-btn" id="saveGrpSettingsBtn" style="align-self:flex-start;">Save Group Settings</button>
     </div>
     <div class="perk-list">
       <strong>My Unique Name in This Group:</strong>
@@ -961,9 +1013,30 @@ groupInfoBtn.onclick = () => {
       </div>
     </div>
     <div class="auth-error" id="modalErr"></div>
-    <div class="modal-actions"><button class="btn-ghost" id="mClose">Close</button></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="leaveGrpBtn" style="color:var(--rose);margin-right:auto;">Leave Group</button>
+      <button class="btn-ghost" id="mClose">Close</button>
+    </div>
   `);
   $("#mClose", appModalCard).onclick = closeModal;
+  $("#saveGrpSettingsBtn", appModalCard).onclick = async () => {
+    try {
+      await engine.updateGroupSettings(grp.id, {
+        title: $("#grpTitleInput", appModalCard).value,
+        description: $("#grpDescInput", appModalCard).value
+      });
+      closeModal();
+    } catch (err) {
+      $("#modalErr", appModalCard).textContent = err.message;
+    }
+  };
+  $("#leaveGrpBtn", appModalCard).onclick = async () => {
+    await engine.leaveGroup(grp.id);
+    activeConvId = engine.staceyDmId();
+    closeModal();
+    await renderConversations();
+    await renderMessages();
+  };
   (async () => {
     const listEl = $("#grpMembersList", appModalCard);
     try {

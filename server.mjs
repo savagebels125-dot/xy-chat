@@ -347,7 +347,7 @@ function getScopedState(db, username, since = 0) {
   const viewerUser = db.users.find((usr) => usr.username === u);
   const convIds = new Set(visibleConvs.map((c) => c.id));
   const scopedMessages = db.messages
-    .filter((m) => convIds.has(m.conversationId) && m.createdAt > since)
+    .filter((m) => convIds.has(m.conversationId) && (m.syncedAt || m.createdAt) > since)
     .map((m) => personalizeMessage(m, viewerUser, db));
   const pendingInvites = db.groupInvites.filter(
     (inv) => inv.toUsername === u && inv.status === "pending"
@@ -683,15 +683,15 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 200, { profile: sanitizePublicProfile(target, viewer) });
   }
 
-  // Search Users (respects Private vs Public!)
+  // Search Users (respects Private vs Public; preserves spaces for name search)
   if (req.method === "GET" && pathname === "/api/users/search") {
-    const q = normalizeUsername(url.searchParams.get("q") || "");
+    const rawQ = String(url.searchParams.get("q") || "").trim().replace(/^@+/, "").toLowerCase();
     const exclude = normalizeUsername(url.searchParams.get("exclude") || "");
     const db = loadDb();
     const matches = db.users
       .filter((u) => !u.isVirtual && u.username !== exclude)
-      .filter((u) => !q || u.username.includes(q) || (u.profileVisibility !== "private" && u.name.toLowerCase().includes(q)))
-      .slice(0, 25)
+      .filter((u) => !rawQ || u.username.includes(rawQ) || (u.profileVisibility !== "private" && (u.name || "").toLowerCase().includes(rawQ)))
+      .slice(0, 40)
       .map((u) => sanitizePublicProfile(u, exclude));
     return sendJson(res, 200, { users: matches });
   }
@@ -799,6 +799,88 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Update Group Settings (name & description)
+  if (req.method === "POST" && pathname.startsWith("/api/groups/") && pathname.endsWith("/settings")) {
+    try {
+      const groupId = pathname.split("/")[3];
+      const body = await readBody(req);
+      const db = loadDb();
+      const user = requireRegisteredUser(db, body.username);
+      if (!user) return sendJson(res, 401, { error: "Registered account required." });
+
+      const group = db.conversations.find((c) => c.id === groupId && c.type === "group");
+      if (!group) return sendJson(res, 404, { error: "Group not found." });
+      if (!group.members.includes(user.username)) return sendJson(res, 403, { error: "Not a member." });
+
+      if (body.title !== undefined && String(body.title).trim()) {
+        const t = String(body.title).trim().slice(0, 60);
+        group.title = t.startsWith("#") ? t : `# ${t}`;
+      }
+      if (body.description !== undefined) {
+        group.description = String(body.description).trim().slice(0, 160);
+      }
+
+      db.lastSyncAt = Date.now();
+      saveDb(db);
+      broadcastDelta("conversation", group);
+      return sendJson(res, 200, { conversation: group });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  // Leave Group
+  if (req.method === "POST" && pathname.startsWith("/api/groups/") && pathname.endsWith("/leave")) {
+    try {
+      const groupId = pathname.split("/")[3];
+      const body = await readBody(req);
+      const db = loadDb();
+      const user = requireRegisteredUser(db, body.username);
+      if (!user) return sendJson(res, 401, { error: "Registered account required." });
+
+      const group = db.conversations.find((c) => c.id === groupId && c.type === "group");
+      if (!group) return sendJson(res, 404, { error: "Group not found." });
+
+      group.members = group.members.filter((m) => m !== user.username);
+      group.admins = (group.admins || []).filter((a) => a !== user.username);
+      if (group.memberAliases) delete group.memberAliases[user.username];
+      group.subtitle = `${group.members.length} members · Permission-protected`;
+
+      db.lastSyncAt = Date.now();
+      saveDb(db);
+      broadcastDelta("conversation", group);
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  // Delete a message sent by the user
+  if (req.method === "POST" && pathname.startsWith("/api/messages/") && pathname.endsWith("/delete")) {
+    try {
+      const msgId = decodeURIComponent(pathname.split("/")[3]);
+      const body = await readBody(req);
+      const db = loadDb();
+      const user = requireRegisteredUser(db, body.username);
+      if (!user) return sendJson(res, 401, { error: "Registered account required." });
+
+      const idx = db.messages.findIndex((m) => m.id === msgId || m.clientId === msgId);
+      if (idx === -1) return sendJson(res, 404, { error: "Message not found." });
+      const msg = db.messages[idx];
+      if (msg.senderUsername !== user.username) {
+        return sendJson(res, 403, { error: "You can only delete your own messages." });
+      }
+
+      db.messages.splice(idx, 1);
+      db.lastSyncAt = Date.now();
+      saveDb(db);
+      broadcastDelta("message-deleted", { id: msg.id, clientId: msg.clientId, conversationId: msg.conversationId });
+      return sendJson(res, 200, { ok: true, id: msg.id });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
   // List Group Members (respects group aliases & Xytrox Learn Pro username reveal)
   if (req.method === "GET" && pathname.startsWith("/api/groups/") && pathname.endsWith("/members")) {
     const groupId = pathname.split("/")[3];
@@ -869,6 +951,88 @@ const server = http.createServer(async (req, res) => {
       saveDb(db);
       broadcastDelta("conversation", group);
       return sendJson(res, 200, { conversation: group });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  // Update Group Settings (name & description)
+  if (req.method === "POST" && pathname.startsWith("/api/groups/") && pathname.endsWith("/settings")) {
+    try {
+      const groupId = pathname.split("/")[3];
+      const body = await readBody(req);
+      const db = loadDb();
+      const user = requireRegisteredUser(db, body.username);
+      if (!user) return sendJson(res, 401, { error: "Registered account required." });
+
+      const group = db.conversations.find((c) => c.id === groupId && c.type === "group");
+      if (!group) return sendJson(res, 404, { error: "Group not found." });
+      if (!group.members.includes(user.username)) return sendJson(res, 403, { error: "Not a member." });
+
+      if (body.title !== undefined && String(body.title).trim()) {
+        const t = String(body.title).trim().slice(0, 60);
+        group.title = t.startsWith("#") ? t : `# ${t}`;
+      }
+      if (body.description !== undefined) {
+        group.description = String(body.description).trim().slice(0, 160);
+      }
+
+      db.lastSyncAt = Date.now();
+      saveDb(db);
+      broadcastDelta("conversation", group);
+      return sendJson(res, 200, { conversation: group });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  // Leave Group
+  if (req.method === "POST" && pathname.startsWith("/api/groups/") && pathname.endsWith("/leave")) {
+    try {
+      const groupId = pathname.split("/")[3];
+      const body = await readBody(req);
+      const db = loadDb();
+      const user = requireRegisteredUser(db, body.username);
+      if (!user) return sendJson(res, 401, { error: "Registered account required." });
+
+      const group = db.conversations.find((c) => c.id === groupId && c.type === "group");
+      if (!group) return sendJson(res, 404, { error: "Group not found." });
+
+      group.members = group.members.filter((m) => m !== user.username);
+      group.admins = (group.admins || []).filter((a) => a !== user.username);
+      if (group.memberAliases) delete group.memberAliases[user.username];
+      group.subtitle = `${group.members.length} members · Permission-protected`;
+
+      db.lastSyncAt = Date.now();
+      saveDb(db);
+      broadcastDelta("conversation", group);
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 400, { error: err.message });
+    }
+  }
+
+  // Delete a message sent by the user
+  if (req.method === "POST" && pathname.startsWith("/api/messages/") && pathname.endsWith("/delete")) {
+    try {
+      const msgId = decodeURIComponent(pathname.split("/")[3]);
+      const body = await readBody(req);
+      const db = loadDb();
+      const user = requireRegisteredUser(db, body.username);
+      if (!user) return sendJson(res, 401, { error: "Registered account required." });
+
+      const idx = db.messages.findIndex((m) => m.id === msgId || m.clientId === msgId);
+      if (idx === -1) return sendJson(res, 404, { error: "Message not found." });
+      const msg = db.messages[idx];
+      if (msg.senderUsername !== user.username) {
+        return sendJson(res, 403, { error: "You can only delete your own messages." });
+      }
+
+      db.messages.splice(idx, 1);
+      db.lastSyncAt = Date.now();
+      saveDb(db);
+      broadcastDelta("message-deleted", { id: msg.id, clientId: msg.clientId, conversationId: msg.conversationId });
+      return sendJson(res, 200, { ok: true, id: msg.id });
     } catch (err) {
       return sendJson(res, 400, { error: err.message });
     }
